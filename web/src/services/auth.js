@@ -8,14 +8,7 @@ import { credentialsReceived, signedOut, entitiesCleared } from '../app/slices'
 import { loadPortfolio } from '../app/bootstrap'
 import { api } from '../app/api'
 
-/** Sample accounts created by the backend seed (development only — shown as one-click buttons on the login page). */
-export const DEMO_PASSWORD = 'Trust@1234'
-export const DEMO_ACCOUNTS = [
-  { label: 'Admin', email: 'admin@trustlab.example', name: 'TrustLab' },
-  { label: 'TrustLab staff', email: 'facilities@trustlab.example', name: 'Facilities' },
-  { label: 'Owner', email: 'sr.kondapalli@example.com', name: 'Srinivasa' },
-  { label: 'Franchise partner', email: 'medpoint@example.com', name: 'MedPoint' },
-]
+const DEMO_PASSWORD = 'Trust@1234' // the backend seed's password, for the development ?role= sign-in below
 
 /** Land each role on its home page with a clean view state — or, on a page refresh, back where the user was. */
 function resetView(user, v) {
