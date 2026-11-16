@@ -13,6 +13,13 @@ import DialogTitle from '@mui/material/DialogTitle'
 import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
 import Button from '@mui/material/Button'
+import ButtonBase from '@mui/material/ButtonBase'
+import Menu from '@mui/material/Menu'
+import MenuItem from '@mui/material/MenuItem'
+import Divider from '@mui/material/Divider'
+import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
+import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined'
+import MuiBadge from '@mui/material/Badge'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined'
@@ -150,31 +157,83 @@ function useConfirmSignOut(before) {
   return [() => setOpen(true), dialog]
 }
 
-/** Bottom of the rail: who is signed in, and Sign out. */
-function RailUser({ open }) {
-  const u = APP.user
-  const [out, confirmDialog] = useConfirmSignOut()
-  if (!u) return null
-  const avatar = <Box aria-hidden="true" sx={{ width: 36, height: 36, flex: 'none', borderRadius: '50%', bgcolor: '#0F766E', color: '#fff', display: 'grid', placeItems: 'center', font: '700 13px var(--f-body)', border: '2px solid rgba(255,255,255,.18)' }}>{initialsOf(u.name)}</Box>
-  const outBtn = <IconButton size="small" onClick={out} aria-label="Sign out" title="Sign out" sx={{ color: RAIL_MUTED, '&:hover': { color: '#FF8A80', bgcolor: 'rgba(255,255,255,.07)' } }}><LogoutOutlinedIcon fontSize="small" /></IconButton>
+/** Foot of the rail, as on TruSentinel: the small verified line. */
+function RailFoot({ open }) {
   return (
-    <Box sx={{ borderTop: '1px solid rgba(255,255,255,.09)', background: 'linear-gradient(180deg, rgba(255,255,255,.018), rgba(255,255,255,.06))', flexShrink: 0 }}>
-      {open ? (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 1.75, py: 1.5, minWidth: 0 }} title={`${u.name} · ${ROLE_LABEL[u.role]}`}>
-          {avatar}
-          <Box sx={{ minWidth: 0, flex: 1 }}>
-            <Box sx={{ fontWeight: 600, fontSize: 13.5, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</Box>
-            <Box sx={{ fontSize: 10.5, color: RAIL_MUTED, letterSpacing: '.06em', textTransform: 'uppercase', whiteSpace: 'nowrap' }}>{ROLE_LABEL[u.role]}</Box>
-          </Box>
-          {outBtn}
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: open ? 'flex-start' : 'center', gap: 1, px: 2, py: 1.5, borderTop: '1px solid rgba(255,255,255,.09)', color: RAIL_MUTED, fontFamily: MONO, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>
+      <VerifiedUserOutlinedIcon sx={{ fontSize: 15 }} />{open ? <span>TruSpace</span> : null}
+    </Box>
+  )
+}
+
+const TOPBAR_HEIGHT = 60
+/** Account chip in the top bar (TruSentinel user menu): avatar with the gold ring, name and role; opens the account
+ *  menu — My details / Portal access, Messages with the unread count, and Sign out (which asks first). */
+function UserMenu() {
+  const u = APP.user
+  const [anchor, setAnchor] = useState(null)
+  const [out, confirmDialog] = useConfirmSignOut()
+  const counts = navCounts()
+  if (!u) return null
+  const roleName = ROLE_LABEL[u.role] || u.role
+  const avatar = size => <Box aria-hidden="true" sx={{ width: size, height: size, borderRadius: '50%', bgcolor: '#0F766E', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: size * .38, flexShrink: 0, boxShadow: `0 0 0 2px #fff, 0 0 0 3.5px ${GOLD}` }}>{initialsOf(u.name) || '?'}</Box>
+  const goTo = k => { setAnchor(null); go(k) }
+  const account = u.role === 'owner' ? ['o-me', 'My details'] : u.role === 'franchisee' ? ['sites', 'My locations'] : ['access', 'Portal access']
+  return (
+    <>
+      <ButtonBase onClick={e => setAnchor(e.currentTarget)} aria-haspopup="menu" aria-expanded={anchor ? 'true' : undefined} aria-label={`Account menu, ${u.name}`}
+        sx={{ gap: 1, pl: .75, pr: 1.5, py: .5, borderRadius: '14px', bgcolor: '#E6F2F1', border: '1px solid rgba(15,118,110,.28)', '&:hover': { borderColor: '#0F766E' } }}>
+        {avatar(30)}
+        <Box sx={{ textAlign: 'left', display: { xs: 'none', lg: 'block' } }}>
+          <Box sx={{ fontSize: 13, fontWeight: 700, lineHeight: 1.2, whiteSpace: 'nowrap' }}>{u.name}</Box>
+          <Box sx={{ fontSize: 11, color: '#7E8A96', lineHeight: 1.2, whiteSpace: 'nowrap' }}>{roleName}</Box>
         </Box>
-      ) : (
-        <Box sx={{ display: 'grid', justifyItems: 'center', gap: .5, py: 1.25 }} title={`${u.name} · ${ROLE_LABEL[u.role]}`}>{avatar}{outBtn}</Box>
-      )}
-      <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: open ? 'flex-start' : 'center', gap: 1, px: 2, pb: 1.25, color: RAIL_MUTED, fontFamily: MONO, fontSize: 11, whiteSpace: 'nowrap' }}>
-        <VerifiedUserOutlinedIcon sx={{ fontSize: 15 }} />{open ? <span>TruSpace</span> : null}
-      </Box>
+        <KeyboardArrowDownIcon sx={{ fontSize: 18, color: '#4A5763' }} />
+      </ButtonBase>
+      <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { mt: 1, width: 300, borderRadius: '18px', boxShadow: '0 18px 46px rgba(16,21,28,.16)' } } }}>
+        <Box sx={{ display: 'flex', gap: 1.5, px: 2.5, py: 2, alignItems: 'center' }}>
+          {avatar(48)}
+          <Box sx={{ minWidth: 0 }}>
+            <Box sx={{ fontSize: 16, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</Box>
+            <Box sx={{ fontSize: 12, color: '#7E8A96', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{roleName}{u.email ? ` · ${u.email}` : u.phone ? ` · ${u.phone}` : ''}</Box>
+          </Box>
+        </Box>
+        <Divider />
+        <MenuItem onClick={() => goTo(account[0])} sx={{ py: 1.25, px: 2.5, gap: 1.5 }}><PersonOutlineOutlinedIcon sx={{ fontSize: 18, color: '#0F766E' }} />{account[1]}</MenuItem>
+        <MenuItem onClick={() => goTo('messages')} sx={{ py: 1.25, px: 2.5, gap: 1.5 }}>
+          <ChatBubbleOutlineOutlinedIcon sx={{ fontSize: 18, color: '#0F766E' }} /><Box sx={{ flex: 1 }}>Messages</Box>
+          {counts.messages ? <Box component="span" sx={{ fontFamily: MONO, fontSize: 11, px: 1, borderRadius: '20px', bgcolor: '#FBEAE9', color: '#B3261E' }}>{counts.messages}</Box> : null}
+        </MenuItem>
+        <Divider />
+        <MenuItem onClick={() => { setAnchor(null); out() }} sx={{ py: 1.25, px: 2.5, gap: 1.5, color: '#B3261E', '&:hover': { bgcolor: '#FBEAE9' } }}><LogoutOutlinedIcon sx={{ fontSize: 18 }} />Sign out</MenuItem>
+      </Menu>
       {confirmDialog}
+    </>
+  )
+}
+
+/** Desktop top bar (TruSentinel topbar): breadcrumb, date, messages bell, user chip. */
+function TopBar() {
+  const counts = navCounts()
+  const items = navItems()
+  const key = UI.route === 'property' ? (isOwner() ? 'o-home' : 'properties') : UI.route
+  const page = items.find(([k]) => k === key)?.[1] || ''
+  const group = MOD[key]?.[2] || ''
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+  return (
+    <Box component="header" sx={{ position: 'sticky', top: 0, zIndex: 1100, height: TOPBAR_HEIGHT, px: 2.5, display: 'flex', alignItems: 'center', gap: 1.5, bgcolor: 'var(--surface)', borderBottom: '1px solid var(--line)', boxShadow: '0 4px 12px -8px rgba(16,21,28,.22)' }}>
+      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: .75, minWidth: 0 }}>
+        {group ? <><Box sx={{ fontSize: 12.5, color: '#7E8A96', whiteSpace: 'nowrap' }}>{group}</Box><Box sx={{ fontSize: 12.5, color: '#7E8A96' }}>›</Box></> : null}
+        <Box sx={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{page}</Box>
+      </Box>
+      <Box sx={{ flex: 1 }} />
+      <Box sx={{ fontFamily: MONO, fontSize: 11.5, color: '#4A5763', display: { xs: 'none', lg: 'block' } }}>{today}</Box>
+      <IconButton onClick={() => go('messages')} aria-label={counts.messages ? `Messages, ${counts.messages} unread` : 'Messages'} title="Messages" sx={{ color: '#4A5763' }}>
+        <MuiBadge badgeContent={counts.messages} color="error" max={99} sx={{ '& .MuiBadge-badge': { fontFamily: MONO, fontSize: 10, minWidth: 16, height: 16, px: .5 } }}><NotificationsNoneOutlinedIcon /></MuiBadge>
+      </IconButton>
+      <Box sx={{ width: '1px', height: 26, bgcolor: 'var(--line)' }} />
+      <UserMenu />
     </Box>
   )
 }
@@ -202,7 +261,7 @@ function DesktopRail() {
             </IconButton>
           ) : null}
         </Box>
-        <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, pt: 1.5, pb: 1, scrollbarWidth: 'thin', scrollbarColor: 'rgba(255,255,255,.18) transparent' }}>
+        <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, pt: 1.5, pb: 1, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
           {railGroups().map(([g, rows]) => (
             <Box key={g}>
               <RailGroup label={g} open={open} />
@@ -210,7 +269,7 @@ function DesktopRail() {
             </Box>
           ))}
         </Box>
-        <RailUser open={open} />
+        <RailFoot open={open} />
       </Box>
     </Box>
   )
@@ -319,6 +378,7 @@ export default function AppShell({ children }) {
     <Box sx={{ display: 'flex', minHeight: '100%', alignItems: 'stretch' }}>
       {wide ? <DesktopRail /> : null}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        {wide && r.kind !== 'none' ? <TopBar /> : null}
         {!wide ? (
           <Box component="header" aria-label="Modules"
             sx={{ bgcolor: 'var(--surface)', borderBottom: '1px solid var(--line)', position: 'sticky', top: 'env(safe-area-inset-top,0px)', zIndex: 1000, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', py: 1.25, px: 2, gap: 1.25,
