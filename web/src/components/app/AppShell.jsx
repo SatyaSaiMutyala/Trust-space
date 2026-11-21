@@ -20,6 +20,12 @@ import Divider from '@mui/material/Divider'
 import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown'
 import NotificationsNoneOutlinedIcon from '@mui/icons-material/NotificationsNoneOutlined'
 import MuiBadge from '@mui/material/Badge'
+import AppBar from '@mui/material/AppBar'
+import Toolbar from '@mui/material/Toolbar'
+import BottomNavigation from '@mui/material/BottomNavigation'
+import BottomNavigationAction from '@mui/material/BottomNavigationAction'
+import AddIcon from '@mui/icons-material/Add'
+import MenuIcon from '@mui/icons-material/Menu'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import PushPinOutlinedIcon from '@mui/icons-material/PushPinOutlined'
 import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined'
@@ -43,6 +49,8 @@ import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined'
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined'
 import { UI, APP, emit, role, isOwner, frFull, go, toast, useStore } from '../../store/store'
+import { newLease, newInvoice, newTicket } from '../../store/actions'
+import { meIsCoShare } from '../../domain/lease'
 import { navItems, navCounts, normalizeRoute } from '../../store/nav'
 import { Badge } from '../ui/Status'
 import { signOut } from '../../services/auth'
@@ -238,6 +246,15 @@ function TopBar() {
   )
 }
 
+/** The role's primary action (GateBook's "Check in"): staff start a lease, owners raise an invoice (co-shares report a repair), partners report a repair. */
+function primaryAction() {
+  const r = role()
+  if (r.kind === 'owner') return meIsCoShare() ? { label: 'Report an issue', run: () => newTicket() } : { label: 'New invoice', run: () => newInvoice() }
+  if (r.kind === 'franchisee') return frFull(r) ? { label: 'New lease', run: () => newLease() } : { label: 'Report an issue', run: () => newTicket() }
+  if (r.kind === 'none') return null
+  return { label: 'New lease', run: () => newLease() }
+}
+
 const isCurrent = k => UI.route === k || (UI.route === 'property' && k === (isOwner() ? 'o-home' : 'properties'))
 
 /** Desktop sidebar (GateBook rail): 258px; unpinned it collapses to 66px of icons and opens over the page while hovered. */
@@ -275,83 +292,40 @@ function DesktopRail() {
   )
 }
 
-/* ---------- tablet top bar and phone chrome (unchanged) ---------- */
-/** Signed-in user with Sign out. compact = avatar + sign-out only (tablet top bar). */
-function UserCard({ compact }) {
+/* ---------- phone chrome (GateBook PhoneChrome): dark app bar, dark bottom tabs with the raised primary action ---------- */
+/** Signed-in user with Sign out, for the "More" sheet. */
+function UserCard() {
   const u = APP.user
   const [out, confirmDialog] = useConfirmSignOut(() => { APP.sheet = false })
   if (!u) return null
-  const avatar = <Box aria-hidden="true" sx={{ width: 34, height: 34, flex: 'none', borderRadius: '50%', bgcolor: 'var(--accent)', color: 'var(--accent-ink)', display: 'grid', placeItems: 'center', font: '600 13px var(--f-body)' }}>{initialsOf(u.name)}</Box>
-  const btn = <Box component="button" type="button" onClick={out} title="Sign out" sx={{ all: 'unset', cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--muted)', px: 1, py: .5, borderRadius: '6px', '&:hover': { color: 'var(--bad)', bgcolor: 'var(--sunk)' }, '&:focus-visible': { outline: '2px solid var(--accent)' }, '@media (pointer:coarse)': { py: 1.25 } }}>Sign out</Box>
-  if (compact) return <Box sx={{ display: 'flex', alignItems: 'center', gap: .75 }} title={u.name + ' · ' + ROLE_LABEL[u.role]}>{avatar}{btn}{confirmDialog}</Box>
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
-      {avatar}
+      <Box aria-hidden="true" sx={{ width: 36, height: 36, flex: 'none', borderRadius: '50%', bgcolor: '#0F766E', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 700, fontSize: 13, boxShadow: `0 0 0 2px #fff, 0 0 0 3.5px ${GOLD}` }}>{initialsOf(u.name)}</Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Box sx={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</Box>
+        <Box sx={{ fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</Box>
         <Box sx={{ fontSize: 11.5, color: 'var(--muted)' }}>{ROLE_LABEL[u.role]}</Box>
       </Box>
-      {btn}
+      <Button onClick={out} startIcon={<LogoutOutlinedIcon />} sx={{ color: '#B3261E', textTransform: 'none', fontWeight: 600, '&:hover': { bgcolor: '#FBEAE9' } }}>Sign out</Button>
       {confirmDialog}
     </Box>
   )
 }
 
-function NavList({ grid }) {
+/** All modules as a grid, for the "More" sheet. */
+function NavGrid() {
   const counts = navCounts()
   return (
-    <Box component="nav" aria-label="Modules" sx={grid ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.5 } : { display: 'flex', flexDirection: 'row', overflowX: 'auto', width: '100%', order: 3, gap: '2px' }}>
+    <Box component="nav" aria-label="Modules" sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 0.75 }}>
       {navItems().map(([k, l]) => {
-        const c = counts[k]; const cur = isCurrent(k)
+        const [IconC, color] = MOD[k] || [DashboardOutlinedIcon, '#7FB3FF']; const c = counts[k]; const cur = isCurrent(k)
         return (
-          <Box component="button" key={k} onClick={() => go(k)} aria-current={cur ? 'page' : undefined}
-            sx={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, px: 1.25, py: 1, borderRadius: '6px', color: cur ? 'var(--ink)' : 'var(--muted)', fontWeight: 500, whiteSpace: 'nowrap', bgcolor: cur ? 'color-mix(in srgb,var(--accent) 13%,transparent)' : 'transparent', '&:hover': { bgcolor: cur ? undefined : 'var(--sunk)', color: 'var(--ink)' }, '&:focus-visible': { outline: '2px solid var(--accent)' }, ...(grid ? { minHeight: 48, border: '1px solid var(--line)', boxSizing: 'border-box' } : {}) }}>
-            <span>{l}</span>{c ? <Badge n={c} hot={k === 'messages'} /> : null}
+          <Box component="button" key={k} onClick={() => { APP.sheet = false; go(k) }} aria-current={cur ? 'page' : undefined}
+            sx={{ all: 'unset', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 1.25, px: 1.25, py: 1, minHeight: 52, boxSizing: 'border-box', borderRadius: '10px', border: '1px solid', borderColor: cur ? '#0F766E' : 'var(--line)', bgcolor: cur ? '#E6F2F1' : 'var(--surface)', color: 'var(--ink)', fontSize: 13, fontWeight: 600, '&:focus-visible': { outline: '2px solid #0F766E' } }}>
+            <Box sx={{ width: 32, height: 32, flexShrink: 0, borderRadius: '9px', display: 'grid', placeItems: 'center', color, bgcolor: 'color-mix(in srgb, ' + color + ' 16%, transparent)', '& .MuiSvgIcon-root': { fontSize: 18 } }}><IconC /></Box>
+            <span style={{ flex: 1 }}>{l}</span>{c ? <Badge n={c} hot={k === 'messages'} /> : null}
           </Box>
         )
       })}
-    </Box>
-  )
-}
-
-function Brand() {
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, px: 0.75 }}>
-      <BrandMark size={36} sx={{ '@media (max-width:760px)': { width: 32, height: 32 } }} />
-      <div>
-        <Box component="b" sx={{ font: '700 17px var(--f-display)', display: 'block', lineHeight: 1, '@media (max-width:760px)': { fontSize: 16 } }}>TruSpace</Box>
-        <Box component="span" sx={{ fontSize: 11, color: 'var(--muted)' }}>TrustLab Facilities &amp; Leases</Box>
-      </div>
-    </Box>
-  )
-}
-
-const ICON = {
-  home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
-  check: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 3v3h6V3M8.5 13l2.5 2.5 4.5-5" /></>,
-  tool: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />,
-  chat: <path d="M4 5h16v11H9l-5 4z" />,
-  more: <path d="M4 7h16M4 12h16M4 17h16" />,
-}
-function TabBar() {
-  const r = role(); const counts = navCounts()
-  const TABS = r.kind === 'franchisee'
-    ? (frFull(r) ? [['overview', 'Home', 'home'], ['inspections', 'Inspect', 'check'], ['tickets', 'Repairs', 'tool'], ['messages', 'Messages', 'chat']] : [['sites', 'Locations', 'home']])
-    : r.kind === 'owner' ? [['o-home', 'Home', 'home'], ['inspections', 'Inspect', 'check'], ['tickets', 'Repairs', 'tool'], ['messages', 'Messages', 'chat']]
-      : [['overview', 'Home', 'home'], ['inspections', 'Inspect', 'check'], ['tickets', 'Repairs', 'tool'], ['messages', 'Messages', 'chat']]
-  const cur = UI.route === 'property' ? (r.kind === 'owner' ? 'o-home' : '') : UI.route
-  const inMore = !TABS.some(t => t[0] === cur)
-  const tab = (key, label, ic, onClick, current, count) => (
-    <Box component="button" key={key} onClick={onClick} aria-current={current ? 'page' : undefined}
-      sx={{ all: 'unset', cursor: 'pointer', display: 'grid', justifyItems: 'center', gap: '2px', pt: 1, pb: 0.75, fontSize: 11, fontWeight: 500, color: current ? 'var(--accent)' : 'var(--muted)', position: 'relative', minHeight: 52, boxSizing: 'border-box', '& svg': { width: 24, height: 24, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinejoin: 'round', strokeLinecap: 'round' }, '&:focus-visible': { outline: '2px solid var(--accent)', outlineOffset: '-2px' } }}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">{ICON[ic]}</svg><span>{label}</span>
-      {count ? <Box component="i" sx={{ position: 'absolute', top: 4, left: 'calc(50% + 6px)', font: '600 10px var(--f-mono)', fontStyle: 'normal', bgcolor: 'var(--bad)', color: '#fff', borderRadius: '9px', px: '5px', py: '1px' }}>{count}</Box> : null}
-    </Box>
-  )
-  return (
-    <Box component="nav" aria-label="Main" sx={{ display: 'grid', gridTemplateColumns: `repeat(${TABS.length + 1},1fr)`, position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1100, bgcolor: 'var(--surface)', borderTop: '1px solid var(--line)', pb: 'env(safe-area-inset-bottom,0px)', pl: 'env(safe-area-inset-left,0px)', pr: 'env(safe-area-inset-right,0px)' }}>
-      {TABS.map(([k, l, ic]) => tab(k, l, ic, () => go(k), cur === k, counts[k]))}
-      {tab('more', 'More', 'more', () => { APP.sheet = true; emit() }, inMore)}
     </Box>
   )
 }
@@ -361,37 +335,74 @@ function MoreSheet() {
     <Drawer anchor="bottom" open={APP.sheet} onClose={() => { APP.sheet = false; emit() }}
       slotProps={{ paper: { sx: { borderRadius: '16px 16px 0 0', maxHeight: '85vh', bgcolor: 'var(--surface)', pt: 1, pb: 'calc(16px + env(safe-area-inset-bottom,0px))', px: 2, display: 'grid', gap: 1.25 } } }}>
       <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: 'var(--line)', mx: 'auto', mt: 0.5, mb: 0.75 }} />
-      <NavList grid />
+      <NavGrid />
       <Box sx={{ borderTop: '1px solid var(--line)', pt: 1.25 }}><UserCard /></Box>
       <p className="small muted" style={{ margin: '6px 4px 0' }}>Use TruSpace like an app: open the menu in your phone’s browser and choose “Add to Home Screen”.</p>
     </Drawer>
   )
 }
 
+/** Phone tabs per role, GateBook style: four modules, the raised primary action in the middle, "More" for the rest. */
+function phoneTabs(r) {
+  if (r.kind === 'owner') return [['o-home', 'Home'], ['invoices', 'Invoices'], ['tickets', 'Repairs'], ['messages', 'Messages']]
+  if (r.kind === 'franchisee' && !frFull(r)) return [['sites', 'Locations'], ['messages', 'Messages']]
+  return [['overview', 'Home'], ['inspections', 'Inspect'], ['tickets', 'Repairs'], ['messages', 'Messages']]
+}
+function TabBadge({ count, tone, children }) {
+  return <MuiBadge badgeContent={count || 0} max={999} sx={{ '& .MuiBadge-badge': { bgcolor: tone === 'warn' ? GOLD : '#1E7A45', color: tone === 'warn' ? '#10151C' : '#fff', fontFamily: MONO, fontSize: 11 } }}>{children}</MuiBadge>
+}
+function PhoneChrome() {
+  const r = role(); const counts = navCounts(); const action = primaryAction()
+  const tabs = phoneTabs(r)
+  const cur = UI.route === 'property' ? (r.kind === 'owner' ? 'o-home' : 'properties') : UI.route
+  const value = tabs.some(([k]) => k === cur) ? cur : 'more'
+  const left = tabs.slice(0, Math.ceil(tabs.length / 2)), right = tabs.slice(Math.ceil(tabs.length / 2))
+  const tab = ([k, l]) => { const [IconC] = MOD[k] || [DashboardOutlinedIcon]; const c = counts[k]; const icon = <IconC />; return <BottomNavigationAction key={k} value={k} label={l} icon={c ? <TabBadge count={c} tone={BADGE_TONE[k] || 'ok'}>{icon}</TabBadge> : icon} /> }
+  return (
+    <>
+      <AppBar position="sticky" elevation={0} sx={{ background: RAIL_BG, color: RAIL_INK }}>
+        <Toolbar sx={{ gap: 1.5, justifyContent: 'space-between', minHeight: 60, px: 2, pt: 'env(safe-area-inset-top,0px)' }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
+            <LogoTile size={32} />
+            <Box sx={{ minWidth: 0 }}>
+              <Box sx={{ fontWeight: 800, letterSpacing: '.02em', fontSize: 18, lineHeight: 1, color: '#fff', fontFamily: 'var(--f-display)' }}>TruSpace</Box>
+              <Box sx={{ fontSize: 9, fontWeight: 600, letterSpacing: '.155em', textTransform: 'uppercase', color: 'rgba(255,255,255,.58)', mt: .5, whiteSpace: 'nowrap' }}>TrustLab Facilities &amp; Leases</Box>
+            </Box>
+          </Box>
+          <IconButton onClick={() => go('messages')} aria-label={counts.messages ? `Messages, ${counts.messages} unread` : 'Messages'} sx={{ color: RAIL_INK }}>
+            <MuiBadge badgeContent={counts.messages} max={99} sx={{ '& .MuiBadge-badge': { bgcolor: GOLD, color: '#10151C', fontFamily: MONO, fontSize: 10 } }}><NotificationsNoneOutlinedIcon /></MuiBadge>
+          </IconButton>
+        </Toolbar>
+      </AppBar>
+      <Box component="nav" aria-label="Main" sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1100, background: 'linear-gradient(180deg, #134A38 0%, #0A2620 100%)', pb: 'env(safe-area-inset-bottom,0px)', borderTop: '1px solid rgba(255,255,255,0.06)',
+        '& .MuiBottomNavigationAction-root': { color: RAIL_MUTED, minWidth: 0, px: .5, '&.Mui-selected': { color: '#fff' } }, '& .MuiBottomNavigationAction-label': { fontSize: 11, '&.Mui-selected': { fontSize: 11 } } }}>
+        <BottomNavigation showLabels value={value} onChange={(_, v) => { if (v === 'more') { APP.sheet = true; emit() } else if (v === 'action') action?.run(); else go(v) }} sx={{ bgcolor: 'transparent', height: 64 }}>
+          {left.map(tab)}
+          {action ? <BottomNavigationAction value="action" label={action.label} aria-label={action.label} sx={{ '&.Mui-selected': { color: GOLD } }}
+            icon={<Box sx={{ width: 52, height: 52, mt: '-26px', mb: '2px', borderRadius: '50%', bgcolor: '#0F766E', color: '#fff', display: 'grid', placeItems: 'center', border: '3px solid', borderColor: GOLD, boxShadow: '0 6px 16px rgba(0,0,0,0.35)' }}><AddIcon sx={{ fontSize: 28 }} /></Box>} /> : null}
+          {right.map(tab)}
+          <BottomNavigationAction value="more" label="More" icon={<MenuIcon />} />
+        </BottomNavigation>
+      </Box>
+      <MoreSheet />
+    </>
+  )
+}
+
 export default function AppShell({ children }) {
   useStore()
-  const phone = useMediaQuery('(max-width:760px)')
-  const wide = useMediaQuery('(min-width:901px)')
+  const desktop = useMediaQuery('(min-width:861px)') // GateBook's DESKTOP_MIN
   const r = role()
   normalizeRoute()
   return (
-    <Box sx={{ display: 'flex', minHeight: '100%', alignItems: 'stretch' }}>
-      {wide ? <DesktopRail /> : null}
+    <Box sx={{ display: 'flex', minHeight: '100dvh', alignItems: 'stretch' }}>
+      {desktop ? <DesktopRail /> : null}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        {wide && r.kind !== 'none' ? <TopBar /> : null}
-        {!wide ? (
-          <Box component="header" aria-label="Modules"
-            sx={{ bgcolor: 'var(--surface)', borderBottom: '1px solid var(--line)', position: 'sticky', top: 'env(safe-area-inset-top,0px)', zIndex: 1000, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', py: 1.25, px: 2, gap: 1.25,
-              '@media (max-width:760px)': { top: 0, pt: 'calc(8px + env(safe-area-inset-top,0px))', pb: 1, flexWrap: 'nowrap' } }}>
-            <Brand />
-            {r.kind !== 'none' && !phone ? <><Box sx={{ m: '0 0 0 auto', display: 'flex', alignItems: 'center', gap: 1.5 }}><UserCard compact /></Box><NavList /></> : null}
-          </Box>
-        ) : null}
-        <Box component="main" sx={{ minWidth: 0, pt: 2.75, pb: 7.5, pl: 'max(16px, env(safe-area-inset-left,0px))', pr: 'max(16px, env(safe-area-inset-right,0px))', '@media (max-width:760px)': { pt: 1.75, pb: 'calc(88px + env(safe-area-inset-bottom,0px))' } }}>
+        {r.kind !== 'none' ? (desktop ? <TopBar /> : <PhoneChrome />) : null}
+        <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 1600, mx: 'auto', boxSizing: 'border-box', px: { xs: 1.75, md: 2.5 }, pt: { xs: 2, md: 2.5 }, pb: { xs: 'calc(96px + env(safe-area-inset-bottom,0px))', md: 3 } }}>
           <Box sx={{ maxWidth: 1280, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 2.5, '&>*': { minWidth: 0 } }}>{children}</Box>
         </Box>
       </Box>
-      {phone && r.kind !== 'none' ? <><TabBar /><MoreSheet /></> : null}
     </Box>
   )
 }
