@@ -66,6 +66,8 @@ const active = { status: 'active' }
 /** Accounts of the owner(s) given → user ids. */
 export async function ownerUsers(ownerIds) { const ids = [...new Set((Array.isArray(ownerIds) ? ownerIds : [ownerIds]).filter(Boolean))]; if (!ids.length) return []; return (await User.find({ role: 'owner', ownerId: { $in: ids }, ...active }, { _id: 1 }).lean()).map(u => u._id) }
 /** The tenant side of a property: TrustLab staff and admins, or the franchise partner's accounts for a franchise premises. */
+/** A franchise partner's sign-ins. */
+export async function partnerUsers(partnerId) { if (!partnerId) return []; return (await User.find({ role: 'franchisee', partnerId, ...active }, { _id: 1 }).lean()).map(u => String(u._id)) }
 export async function tenantUsers(propertyId) {
   const P = propertyId ? await models.properties.findById(propertyId, { managedBy: 1, partnerId: 1 }).lean() : null
   const q = P && P.managedBy === 'franchise' && P.partnerId ? { role: 'franchisee', partnerId: P.partnerId, ...active } : { role: { $in: ['admin', 'staff'] }, ...active }

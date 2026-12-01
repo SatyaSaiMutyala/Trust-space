@@ -50,6 +50,8 @@ export const refreshFor = tag => {
   if (/^ticket/.test(tag)) tags.push({ type: 'List', id: 'tickets' });
   if (/^insp/.test(tag)) tags.push('Inspections', { type: 'List', id: 'inspections' });
   if (/^dep/.test(tag)) tags.push({ type: 'List', id: 'leases' });
+  if (/^site/.test(tag)) tags.push({ type: 'List', id: 'sites' });
+  if (/^owner/.test(tag)) tags.push({ type: 'List', id: 'owners' }, 'Me');
   store.dispatch(api.util.invalidateTags(tags));
 };
 

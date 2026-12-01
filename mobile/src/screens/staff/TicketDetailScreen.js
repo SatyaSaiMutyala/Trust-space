@@ -4,10 +4,11 @@ import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs, fonts } from '../../theme';
-import { Screen, AppText, Header, IconButton, Chip, Ring, Stepper, SectionHeader, PhotoTile, KeyValueRow, Footer, Button, Avatar, Skeleton, ErrorState, BottomSheet, Dropdown, ConfirmDialog, PhotoPickerSheet, usePhotoPicker } from '../../components';
+import { Screen, AppText, Header, IconButton, Chip, Ring, Stepper, SectionHeader, PhotoTile, KeyValueRow, Footer, Button, Avatar, ErrorState, BottomSheet, Dropdown, ConfirmDialog, PhotoPickerSheet, usePhotoPicker, SkeletonScreen } from '../../components';
 import { uploadAll } from '../../store/uploads';
 import { useOneQuery, usePatchRecordMutation, errorMessage, inr, slaDue, slaText, PRI_LABEL, SLA_HOURS, fileUrl, fmtDate } from '../../store/api';
 import { useLookup, useAppSelector } from '../../store/hooks';
+import { useAccess } from '../../store/access';
 
 const PRI_TONE = { P1: 'coral', P2: 'amber', P3: 'blue', P4: 'grey' };
 const STATUSES = ['Open', 'Assigned', 'In progress', 'Awaiting owner', 'Resolved', 'Closed'];
@@ -17,6 +18,7 @@ const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).join('').slic
 const when = iso => { const d = new Date(iso); return `${fmtDate(iso.slice(0, 10))}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
 export default function TicketDetailScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const route = useRoute();
   const id = route.params?.id;
@@ -37,7 +39,8 @@ export default function TicketDetailScreen() {
   const ix = t ? STATUSES.indexOf(t.status) : 0;
   const elapsed = t ? Math.min(1, (now - new Date(t.createdAt)) / ((SLA_HOURS[t.priority] || 72) * 3600e3)) : 0;
   const due = t ? slaDue(t) : null;
-  const photos = t ? [...(t.photos || []), ...(t.log || []).flatMap(l => l.photos || [])] : [];
+  // the ticket's photos plus any added in updates; the first update repeats the raise photos, so keep each photo once
+  const photos = t ? [...(t.photos || []), ...(t.log || []).flatMap(l => l.photos || [])].filter((p, i, all) => all.findIndex(x => (x?.id || x) === (p?.id || p)) === i) : [];
   const addPhotos = async () => {
     const files = await pick({ multiple: true, title: 'Add photos' });
     if (files.error) { setErr(files.error); return; }
@@ -58,7 +61,7 @@ export default function TicketDetailScreen() {
     try { await patch({ resource: 'tickets', id: t.id, body }).unwrap(); setText(''); setSheet(false); setStatus(null); } catch (e) { setErr(errorMessage(e)); }
   };
   return (
-    <Screen footer={t && !done ? (
+    <Screen footer={t && !done && canChange('tickets') ? (
       <Footer stacked hint={err || undefined} hintColor="coralInk">
         <View style={styles.composerRow}>
           <View style={styles.composer}>
@@ -72,56 +75,57 @@ export default function TicketDetailScreen() {
         </View>
       </Footer>
     ) : null}>
-      {isLoading ? <><Header heading="Ticket" /><Skeleton h={90} r={20} style={styles.skel} /><Skeleton h={200} r={20} style={styles.skel} /></>
+      {isLoading ? <><Header heading="Ticket" /><SkeletonScreen kind="detail" rows={2} style={styles.skel} /></>
         : error || !t ? <><Header heading="Ticket" /><ErrorState title="Couldn't load this ticket" body={errorMessage(error)} action="Try again" onAction={refetch} /></> : (
           <>
             <Header heading={t.title} sub={`${t.no} · ${props.name(t.propertyId)}`} />
             <View style={styles.chips}>
-              <Chip label={PRI_LABEL[t.priority] || t.priority} tone={PRI_TONE[t.priority] || 'grey'} />
-              <Chip label={STEP_LABEL[t.status] || t.status} tone={done ? 'teal' : t.status === 'Awaiting owner' ? 'amber' : 'blue'} />
-              {t.responsibility ? <Chip label={RESP[t.responsibility] || t.responsibility} tone="grey" /> : null}
-              {t.category ? <Chip label={t.category} tone="grey" dot={false} /> : null}
+              <Chip label={PRI_LABEL[t.priority] || t.priority} tone={PRI_TONE[t.priority] || 'grey'} size="sm" />
+              <Chip label={STEP_LABEL[t.status] || t.status} tone={done ? 'teal' : t.status === 'Awaiting owner' ? 'amber' : 'blue'} size="sm" />
+              {t.responsibility ? <Chip label={RESP[t.responsibility] || t.responsibility} tone="grey" size="sm" /> : null}
+              {t.category ? <Chip label={t.category} tone="grey" dot={false} size="sm" /> : null}
             </View>
             {!done ? (
               <View style={[styles.sla, due < now && styles.slaLate]}>
                 <Ring size={52} stroke={6} value={elapsed} color={due < now ? colors.coral : colors.amber} track={due < now ? 'rgba(194,65,12,0.25)' : undefined} />
                 <View style={styles.flex}>
-                  <AppText variant="monoLg" color={due < now ? 'coralInk' : 'amberInk'}>{slaText(t, now)}</AppText>
-                  <AppText variant="body" color={due < now ? 'coralInk' : 'amberInk'} style={styles.slaSub}>{SLA_HOURS[t.priority] || 72}-hour SLA {due < now ? 'ended' : 'ends'} {when(due.toISOString())}</AppText>
+                  <AppText variant="monoMd" color={due < now ? 'coralInk' : 'amberInk'}>{slaText(t, now)}</AppText>
+                  <AppText variant="small" color={due < now ? 'coralInk' : 'amberInk'} style={styles.slaSub}>{SLA_HOURS[t.priority] || 72}-hour SLA {due < now ? 'ended' : 'ends'} {when(due.toISOString())}</AppText>
                 </View>
               </View>
             ) : (
               <View style={[styles.sla, styles.slaDone]}>
-                <AppText variant="body" color="tealInk">{t.status} {t.resolvedAt ? `on ${fmtDate(t.resolvedAt.slice(0, 10))}` : ''}{due && t.resolvedAt && new Date(t.resolvedAt) > due ? ' · after the SLA' : ' · within the SLA'}</AppText>
+                <AppText variant="small" color="tealInk">{t.status} {t.resolvedAt ? `on ${fmtDate(t.resolvedAt.slice(0, 10))}` : ''}{due && t.resolvedAt && new Date(t.resolvedAt) > due ? ' · after the SLA' : ' · within the SLA'}</AppText>
               </View>
             )}
             <Stepper steps={STATUSES.map((st, k) => ({ label: STEP_LABEL[st], state: k < ix || done ? 'done' : k === ix ? 'current' : 'todo' }))} ring="teal" size={24} style={styles.stepper} />
-            <SectionHeader title="Photos" action={photos.length ? `${photos.length}` : 'None yet'} actionColor="muted" />
+            <SectionHeader variant="h4" title="Photos" action={photos.length ? `${photos.length}` : 'None yet'} actionColor="muted" />
             <View style={styles.media}>
-              {photos.slice(-2).map(p => <PhotoTile key={p.id || p} height={102} radius={18} uri={fileUrl(p.id || p, mediaToken)} />)}
+              {photos.slice(-2).map((p, i) => <PhotoTile key={`${p?.id || p}-${i}`} height={102} radius={18} uri={fileUrl(p.id || p, mediaToken)} />)}
               {!done ? <PhotoTile height={102} radius={18} state="capture" label={uploading ? 'Uploading…' : photos.length > 2 ? `+${photos.length - 2} · Add` : 'Add photo'} onPress={uploading ? undefined : addPhotos} /> : null}
             </View>
             <View style={styles.facts}>
-              <KeyValueRow label="Who fixes it" value={`${RESP[t.responsibility] || t.responsibility || '—'}${t.assignee ? `, ${t.assignee}` : ''}`} mono={false} size="lg" />
-              <KeyValueRow label="Estimated cost" value={t.cost ? inr(t.cost) : '—'} size="lg" />
-              <KeyValueRow label="Paid by" value={t.costBy || '—'} mono={false} size="lg" />
-              <KeyValueRow label="Raised" value={`${when(t.createdAt)}${t.raisedBy ? ` by ${t.raisedBy}` : ''}`} mono={false} size="lg" divider={false} />
+              <KeyValueRow label="Category" value={t.category || '—'} mono={false} size="sm" />
+              <KeyValueRow label="Who fixes it" value={`${RESP[t.responsibility] || t.responsibility || '—'}${t.assignee ? `, ${t.assignee}` : ''}`} mono={false} size="sm" />
+              <KeyValueRow label="Estimated cost" value={t.cost ? inr(t.cost) : '—'} size="sm" />
+              <KeyValueRow label="Paid by" value={t.costBy || '—'} mono={false} size="sm" />
+              <KeyValueRow label="Raised" value={`${when(t.createdAt)}${t.raisedBy ? ` by ${t.raisedBy}` : ''}`} mono={false} size="sm" divider={false} />
             </View>
-            <SectionHeader title="Updates" />
+            <SectionHeader variant="h4" title="Updates" />
             {(t.log || []).slice().reverse().map((u, i) => (
               <View key={i} style={styles.update}>
                 <Avatar initials={initials(u.by)} tone={i ? 'mist' : 'teal'} size={36} />
                 <View style={styles.flex}>
                   <View style={styles.updateHead}>
                     <AppText variant="smallSemi">{u.by}</AppText>
-                    <AppText variant="small" color="muted">{when(u.at)}</AppText>
+                    <AppText variant="caption" color="muted">{when(u.at)}</AppText>
                   </View>
                   {u.status ? <Chip label={STEP_LABEL[u.status] || u.status} tone="grey" size="sm" style={styles.updateChip} /> : null}
-                  {u.text ? <AppText variant="body" style={styles.updateText}>{u.text}</AppText> : null}
+                  {u.text ? <AppText variant="small" style={styles.updateText}>{u.text}</AppText> : null}
                 </View>
               </View>
             ))}
-            {!(t.log || []).length ? <AppText variant="body" color="muted">No updates yet.</AppText> : null}
+            {!(t.log || []).length ? <AppText variant="small" color="muted">No updates yet.</AppText> : null}
           </>
         )}
       <BottomSheet open={sheet} onClose={() => setSheet(false)} title="Update ticket">

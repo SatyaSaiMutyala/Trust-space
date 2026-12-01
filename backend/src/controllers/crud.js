@@ -101,6 +101,15 @@ export function crudController(cfg) {
   const inScope = (rec, scope) => !scope || matches(rec, scope)
   const ROLE_WORDS = { admin: 'administrators', staff: 'TrustLab staff', owner: 'property owners', franchisee: 'franchise partners' }
   /** Some records are read-only for some roles (e.g. owners can see their Form 16A but not change TDS records). */
+  /** Running numbers the server hands out: a phone only sees its own records, so its guess of the next one can be taken.
+      Counts trashed records too, so a number is never reused. */
+  const SERIAL = { tickets: ['no', 'TKT', 4], sites: ['code', 'SITE', 3] }
+  const nextSerial = async () => {
+    const [field, prefix, pad] = SERIAL[cfg.path]
+    const all = await Model.find({}, { [field]: 1 }).setOptions({ withDeleted: true }).lean()
+    const max = all.reduce((m, r) => Math.max(m, parseInt(String(r[field] || '').split('-')[1], 10) || 0), 0)
+    return `${prefix}-${String(max + 1).padStart(pad, '0')}`
+  }
   const canWrite = user => {
     if (cfg.writeRoles && !cfg.writeRoles.includes(user.role)) throw new ApiError(403, `${cap(ROLE_WORDS[user.role] || 'You')} can view ${cfg.plural} but can’t change them.`, { code: 'forbidden' })
   }
@@ -137,6 +146,8 @@ export function crudController(cfg) {
       const id = isBlank(req.body.id) ? newId() : String(req.body.id)
       if (await Model.exists({ _id: id })) throw conflict(`${cap(article(cfg.singular))} with id “${id}” already exists.`)
       if (!inScope({ _id: id, ...body }, await scopeFor(req.user, true))) throw outOfScope()
+      // ticket numbers come from the server: a phone only sees its own tickets, so its guess of the next number can be taken
+      if (SERIAL[cfg.path]) { const f = SERIAL[cfg.path][0]; if (isBlank(body[f]) || await Model.exists({ [f]: body[f] }).setOptions({ withDeleted: true })) body[f] = await nextSerial() }
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       const rec = stamp(await derive(cfg, body, null))
       await Model.create({ _id: id, ...rec })
@@ -149,6 +160,8 @@ export function crudController(cfg) {
       const id = req.params.id
       const body = bodyOf(cfg, req)
       const existing = await Model.findById(id).lean()
+      // a stale screen saving a record that was deleted meanwhile must not bring it back as a new one
+      if (!existing && await Model.exists({ _id: id }).setOptions({ withDeleted: true })) throw new ApiError(409, `This ${cfg.singular} was deleted. Refresh the page; restore it from Trash if it is still needed.`, { code: 'deleted' })
       if (existing && !inScope(existing, await scopeFor(req.user))) throw missing(id)
       const scope = await scopeFor(req.user, true)
       if (existing && !inScope(existing, scope)) throw outOfScope()
@@ -190,6 +203,8 @@ export function crudController(cfg) {
       const rec = await Model.findById(id).lean()
       if (!rec || !inScope(rec, await scopeFor(req.user))) throw missing(id)
       if (!inScope(rec, await scopeFor(req.user, true))) throw outOfScope()
+      // an owner may withdraw their own invoice only while it is still unchecked
+      if (cfg.path === 'invoices' && req.user.role === 'owner' && rec.status !== 'Submitted') throw new ApiError(403, `This invoice has already been ${String(rec.status).toLowerCase()}, so it can’t be withdrawn. Message the facilities team if something is wrong.`, { code: 'forbidden' })
       const blockers = []
       for (const [path, field] of cfg.dependents || []) {
         const n = await models[path].countDocuments({ $or: [].concat(field).map(f => ({ [f]: id })) })
@@ -198,6 +213,7 @@ export function crudController(cfg) {
       if (blockers.length) throw new ApiError(409, `${nameOf(rec)} can’t be deleted because it still has ${blockers.join(' and ')}. Delete or move those first.`, { code: 'has_dependents' })
       // Soft delete: the record goes to Trash (restore or delete permanently from there).
       await Model.updateOne({ _id: id }, { $set: { deletedAt: new Date().toISOString(), deletedBy: req.user.name || req.user.email || req.user.id } })
+      notify.afterDelete(cfg.path, { id, ...rec })
       return ok(res, `${nameOf(rec)} moved to Trash.`, { id })
     },
   }

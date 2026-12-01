@@ -52,6 +52,7 @@ import { UI, APP, emit, role, isOwner, frFull, go, toast, useStore } from '../..
 import { newLease, newInvoice, newTicket } from '../../store/actions'
 import { meIsCoShare } from '../../domain/lease'
 import { navItems, navCounts, normalizeRoute } from '../../store/nav'
+import { levelOf } from '../../store/access'
 import { Badge } from '../ui/Status'
 import { signOut } from '../../services/auth'
 import BrandMark from './BrandMark'
@@ -234,6 +235,7 @@ function TopBar() {
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: .75, minWidth: 0 }}>
         {group ? <><Box sx={{ fontSize: 12.5, color: '#7E8A96', whiteSpace: 'nowrap' }}>{group}</Box><Box sx={{ fontSize: 12.5, color: '#7E8A96' }}>›</Box></> : null}
         <Box sx={{ fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{page}</Box>
+        {levelOf(key) === 'view' ? <Box title="You can open and read this module but not change it" sx={{ ml: .75, alignSelf: 'center', fontSize: 11, fontWeight: 600, px: 1, py: .25, borderRadius: 99, bgcolor: '#FFF6E0', color: '#8A5A00', border: '1px solid #F2D492', whiteSpace: 'nowrap' }}>View only</Box> : null}
       </Box>
       <Box sx={{ flex: 1 }} />
       <Box sx={{ fontFamily: MONO, fontSize: 11.5, color: '#4A5763', display: { xs: 'none', lg: 'block' } }}>{today}</Box>

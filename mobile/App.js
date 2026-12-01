@@ -2,7 +2,7 @@
 import React, { useEffect } from 'react';
 import { StatusBar } from 'react-native';
 import { Provider, useDispatch } from 'react-redux';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { store } from './src/store';
 import { restoreSession } from './src/store/slices/authSlice';
@@ -33,7 +33,7 @@ function ForceUpdate() {
 export default function App() {
   return (
     <Provider store={store}>
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <StatusBar barStyle="dark-content" backgroundColor={colors.surface} translucent />
         <SessionRestore />
         <NavigationContainer ref={navigationRef} theme={navTheme} linking={linking}>

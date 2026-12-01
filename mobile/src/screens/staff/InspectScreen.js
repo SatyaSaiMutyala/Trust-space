@@ -5,12 +5,13 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, ListRow, Chip, Button, BottomSheet, Skeleton, ErrorState, EmptyState, Icon } from '../../components';
+import { Screen, AppText, ListRow, Chip, Button, BottomSheet, ErrorState, EmptyState, Icon, SkeletonScreen } from '../../components';
 import { useInspectionsQuery, useStartInspectionMutation, errorMessage, fmtDate } from '../../store/api';
 import { useAppSelector, useAppDispatch } from '../../store/hooks';
 import { pendingOf, setLastError } from '../../store/slices/offlineSlice';
 import { flushQueue } from '../../store/offline';
 import { STATUS_TONE, STATUS_LABEL, kindLabel } from './inspectionUi';
+import { useAccess } from '../../store/access';
 
 /** Which records are "mine to finish on this phone": the ones with queued changes. */
 function PendingCard({ pending, syncing, offline, lastError, onRetry, onDismiss }) {
@@ -28,6 +29,7 @@ function PendingCard({ pending, syncing, offline, lastError, onRetry, onDismiss 
 }
 
 export default function InspectScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const dispatch = useAppDispatch();
   const { data, isLoading, error, refetch, isFetching } = useInspectionsQuery();
@@ -64,8 +66,8 @@ export default function InspectScreen() {
       <AppText variant="body" color="muted" style={styles.eyebrow}>{isLoading ? 'Loading…' : d ? data.message : ''}</AppText>
       <AppText variant="display">Inspections</AppText>
       <PendingCard pending={pending} syncing={syncing} offline={offline} lastError={lastError} onRetry={flushQueue} onDismiss={() => dispatch(setLastError(''))} />
-      <Button title="Start an inspection" variant="primary" icon="plus" onPress={() => setPickOpen(true)} disabled={!d || !d.todo.length} style={styles.start} />
-      {isLoading ? <><Skeleton h={64} r={16} style={styles.skel} /><Skeleton h={64} r={16} style={styles.skel} /></>
+      {canChange('inspections') ? <Button title="Start an inspection" variant="primary" icon="plus" onPress={() => setPickOpen(true)} disabled={!d || !d.todo.length} style={styles.start} /> : null}
+      {isLoading ? <><SkeletonScreen kind="list" rows={5} style={styles.skel} /></>
         : error && !d ? <ErrorState title="Couldn't load inspections" body={errorMessage(error)} action="Try again" onAction={refetch} />
           : !d?.records.length ? <EmptyState title="No inspections yet" body={d?.todo.length ? 'Start the take-over inspection when you receive the keys.' : 'Every lease has its take-over on record.'} action={d?.todo.length ? 'Start an inspection' : undefined} onAction={() => setPickOpen(true)} />
             : [group('In progress', open), group('Waiting for the owner', waiting), group('Completed', done)]}

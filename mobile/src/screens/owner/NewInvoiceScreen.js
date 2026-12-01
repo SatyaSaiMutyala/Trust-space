@@ -21,9 +21,9 @@ export default function NewInvoiceScreen() {
   const me = useOneQuery({ resource: 'owners', id: user?.ownerId }, { skip: !user?.ownerId });
   const coShare = me.data?.data?.party === 'Co-share';
   const [mode, setMode] = useState('make');
-  const [type, setType] = useState('Rent');
+  const [type, setType] = useState(route.params?.type || 'Rent');
   const [property, setProperty] = useState(route.params?.propertyId || '');
-  const [period, setPeriod] = useState(todayISO().slice(0, 7));
+  const [period, setPeriod] = useState(route.params?.period || todayISO().slice(0, 7));
   const [f, setF] = useState({ last: '', current: '', rate: '', fixed: '', base: '', desc: '', number: '' });
   const [gst, setGst] = useState(null); // null = follow the default
   const [files, setFiles] = useState([]);
@@ -42,7 +42,7 @@ export default function NewInvoiceScreen() {
   const gstOn = D ? (gst === null ? D.gstAllowed && D.mode === 'Forward' : gst) : false;
   const preview = useMemo(() => { if (!D) return null; const g = gstOn && D.mode === 'Forward' ? Math.round(base * 0.18) : 0; const tds = D.tdsRate && (type === 'Rent' || type === 'Maintenance') ? Math.round(base * D.tdsRate / 100) : 0; return { gst: g, tds, total: base + g, net: base + g - tds }; }, [D, base, gstOn, type]);
   const months = (D?.months || [period]).map(p => ({ label: perLabel(p), value: p }));
-  const addFile = async () => { const got = await pick({ multiple: true, title: 'Invoice copy' }); if (got.error) { setErr(got.error); return; } if (got.length) setFiles(x => x.concat(got)); };
+  const addFile = async () => { const got = await pick({ multiple: true, title: 'Invoice copy', files: true }); if (got.error) { setErr(got.error); return; } if (got.length) setFiles(x => x.concat(got)); };
   const submit = async () => {
     setErr('');
     if (!D) { setErr('Pick the property first.'); return; }
@@ -68,7 +68,7 @@ export default function NewInvoiceScreen() {
       <Dropdown label="Property" value={property} options={props.list.map(p => ({ label: p.name, value: p.id }))} onSelect={v => { setProperty(v); setF(x => ({ ...x, base: '', number: '' })); }} placeholder={props.isLoading ? 'Loading…' : 'Pick the property'} style={styles.field} />
       <AppText variant="label" style={styles.label}>What is it for?</AppText>
       <View style={styles.chips}>{TYPES.map(t => <FilterChip key={t} label={t} size="lg" selected={type === t} onPress={() => { setType(t); setF(x => ({ ...x, base: '' })); setGst(null); }} />)}</View>
-      <Dropdown label="Month" value={period} options={months} onSelect={v => { setPeriod(v); setF(x => ({ ...x, base: '' })); }} style={styles.field} />
+      <Dropdown label="Month" value={period} options={months} searchable onSelect={v => { setPeriod(v); setF(x => ({ ...x, base: '' })); }} style={styles.field} />
       <Input label="Invoice number" value={f.number} onChangeText={set('number')} autoCapitalize="characters" style={styles.field} />
       {metered ? (
         <>
@@ -86,8 +86,8 @@ export default function NewInvoiceScreen() {
       {D && D.gstAllowed ? <Checkbox checked={gstOn} onChange={setGst} label="Charge GST 18% (you are registered)" style={styles.field} /> : null}
       {mode === 'upload' ? (
         <View style={styles.upload}>
-          {files.map((x, i) => <PhotoArch key={i} state="photo" label={x.name} labelPosition="chip" width={120} ratio={0.9} uri={x.uri} />)}
-          <PhotoArch state={files.length ? 'add' : 'needed'} label={files.length ? 'Add more' : 'Add the invoice'} sub="Photo of it" width={150} ratio={0.9} onPress={addFile} />
+          {files.map((x, i) => <PhotoArch key={i} state="photo" label={x.name} labelPosition="chip" width={120} ratio={0.9} uri={/^image\//.test(x.type || '') ? x.uri : undefined} onPress={() => setFiles(fs => fs.filter((_, j) => j !== i))} />)}
+          <PhotoArch state={files.length ? 'add' : 'needed'} label={files.length ? 'Add more' : 'Add the invoice'} sub="Photo or PDF" width={150} ratio={0.9} onPress={addFile} />
         </View>
       ) : null}
       {d.isFetching && !D ? <Skeleton h={90} r={20} /> : D && preview ? (

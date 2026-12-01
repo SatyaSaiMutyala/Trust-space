@@ -1,10 +1,11 @@
 /* Take a photo or choose from the library (react-native-image-picker), on iOS and Android.
-     const pick = usePhotoPicker();  const files = await pick({ multiple: true, video: false });
+     const pick = usePhotoPicker();  const files = await pick({ multiple: true, video: false, files: true });  // files: true also offers PDFs
    Returns [{ uri, type, name, width, height, size }] or [] when cancelled. Asks for the camera permission on Android. */
 import React, { useCallback, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform, StyleSheet, View } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { colors, ms, s, vs } from '../theme';
+import { pick as pickDocument, types as docTypes, isErrorWithCode, errorCodes } from '@react-native-documents/picker';
+import { colors, ms, vs } from '../theme';
 import AppText from './AppText';
 import BottomSheet from './BottomSheet';
 import Icon from './Icon';
@@ -37,6 +38,13 @@ export function PhotoPickerSheet({ state, onDone }) {
   const run = async fn => {
     try {
       const common = { mediaType: opts.video ? 'mixed' : 'photo', quality: 0.8, maxWidth: 2000, maxHeight: 2000, includeExtra: false, saveToPhotos: false, videoQuality: 'medium', durationLimit: 120 };
+      if (fn === 'files') {
+        // PDFs and images from the Files app / Downloads; cancelling just closes the sheet
+        let picked = [];
+        try { picked = await pickDocument({ allowMultiSelection: !!opts.multiple, type: [docTypes.pdf, docTypes.images], mode: 'import' }); } catch (e) { if (isErrorWithCode(e) && e.code === errorCodes.OPERATION_CANCELED) { onDone([]); return; } throw e; }
+        onDone(picked.map(f => ({ uri: f.uri, type: f.type || 'application/pdf', name: f.name || `file-${Date.now()}.pdf`, size: f.size })));
+        return;
+      }
       const r = fn === 'camera' ? (await cameraAllowed() ? await launchCamera({ ...common, cameraType: 'back' }) : { didCancel: true }) : await launchImageLibrary({ ...common, selectionLimit: opts.multiple ? 0 : 1 });
       onDone(r.didCancel || r.errorCode ? [] : (r.assets || []).map(toFile), r.errorCode ? r.errorMessage : null);
     } catch (e) { onDone([], e.message); }
@@ -44,8 +52,9 @@ export function PhotoPickerSheet({ state, onDone }) {
   return (
     <BottomSheet open={open} onClose={() => onDone([])} title={opts.title || 'Add photo'}>
       <ListRow left={<View style={styles.icon}><Icon name="camera" size={22} color={colors.teal} /></View>} title="Take photo" sub={opts.video ? 'Photo or video with the camera' : 'Open the camera'} chevron onPress={() => run('camera')} />
-      <ListRow left={<View style={styles.icon}><Icon name="upload" size={22} color={colors.teal} /></View>} title="Choose from library" sub={opts.multiple ? 'Pick one or more' : 'Pick one'} chevron onPress={() => run('library')} divider={false} />
-      <AppText variant="caption" color="muted" style={styles.note}>Photos are resized before upload. Up to 20 MB each.</AppText>
+      <ListRow left={<View style={styles.icon}><Icon name="upload" size={22} color={colors.teal} /></View>} title="Choose from library" sub={opts.multiple ? 'Pick one or more' : 'Pick one'} chevron onPress={() => run('library')} divider={!!opts.files} />
+      {opts.files ? <ListRow left={<View style={styles.icon}><Icon name="file-text" size={22} color={colors.teal} /></View>} title="Choose a file" sub="A PDF or image from your files" chevron onPress={() => run('files')} divider={false} /> : null}
+      <AppText variant="caption" color="muted" style={styles.note}>{opts.files ? 'Photos are resized before upload. PDFs go as they are. Up to 20 MB each.' : 'Photos are resized before upload. Up to 20 MB each.'}</AppText>
       <View style={styles.space} />
     </BottomSheet>
   );

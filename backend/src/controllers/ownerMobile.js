@@ -36,7 +36,11 @@ export async function invoiceDefaults(req, res) {
   const dup = R.invoices.find(i => i.leaseId === L.id && i.ownerId === oid && i.type === type && i.period === per && i.status !== 'Rejected')
   const lastElec = R.invoices.filter(i => i.leaseId === L.id && i.type === 'Electricity' && i.reading?.close).sort((a, b) => b.period.localeCompare(a.period))[0]
   const c = calc(L, type, base, per, undefined, oid, R.ctx)
-  const months = []; for (let k = 0; k < 6; k++) { const p = perAdd(R.today.slice(0, 7), -k); if (p >= L.start.slice(0, 7)) months.push(p) }
+  // every month of the lease: this month first, then earlier months back to the lease start, then the months ahead up to the lease end
+  const first = L.start.slice(0, 7), last = L.end ? L.end.slice(0, 7) : R.today.slice(0, 7), now = R.today.slice(0, 7)
+  const months = []
+  for (let p = now, k = 0; p >= first && k < 360; p = perAdd(p, -1), k++) months.push(p)
+  for (let p = perAdd(now, 1), k = 0; p <= last && k < 360; p = perAdd(p, 1), k++) months.push(p)
   return ok(res, dup ? `${type} for ${perLabel(per)} already exists (${dup.number}, ${invState(dup, R.today)}).` : `Defaults for ${type.toLowerCase()} ${perLabel(per)} loaded.`, {
     leaseId: L.id, leaseRef: L.ref, ownerId: oid, number, period: per, base, months, gstAllowed: c.mode === 'Forward' && type !== 'Electricity' && !!O?.gstin, mode: c.mode, tdsRate: c.tdsRate, preview: c,
     note: row?.notes?.join(' · ') || '', multi: isMulti(L), share: ownerShare(L, oid, 'rent', per) * 100, meter: P.meter || '', lastReading: lastElec?.reading?.close ?? null, rate: lastElec?.reading?.rate ?? 9.35, fixed: lastElec?.reading?.fixed ?? 0,

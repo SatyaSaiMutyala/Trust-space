@@ -39,6 +39,7 @@ import RecordChallanScreen from '../screens/staff/RecordChallanScreen';
 import RaiseTicketScreen from '../screens/shared/RaiseTicketScreen';
 import AddSiteScreen from '../screens/shared/AddSiteScreen';
 import OwnerLedgerScreen from '../screens/owner/OwnerLedgerScreen';
+import OwnerInvoiceScreen from '../screens/owner/OwnerInvoiceScreen';
 import AgreementsScreen from '../screens/owner/AgreementsScreen';
 import MyDetailsScreen from '../screens/owner/MyDetailsScreen';
 import DeleteAccountScreen from '../screens/shared/DeleteAccountScreen';
@@ -93,6 +94,7 @@ export default function RootNavigator() {
           <Stack.Screen name="Search" component={SearchScreen} options={{ animation: 'fade' }} />
           <Stack.Screen name="Notifications" component={NotificationsScreen} />
           <Stack.Screen name="NewInvoice" component={NewInvoiceScreen} />
+          <Stack.Screen name="OwnerInvoice" component={OwnerInvoiceScreen} />
           <Stack.Screen name="DepositRequest" component={DepositRequestScreen} />
           <Stack.Screen name="RecordChallan" component={RecordChallanScreen} />
           <Stack.Screen name="RaiseTicket" component={RaiseTicketScreen} />

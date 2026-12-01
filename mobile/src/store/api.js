@@ -88,6 +88,7 @@ export const api = createApi({
     notificationsClear: b.mutation({ query: () => ({ url: '/mobile/notifications', method: 'DELETE' }), invalidatesTags: ['Notifications'] }),
     // writes to any resource (the server validates and derives money fields)
     createRecord: b.mutation({ query: ({ resource, body }) => ({ url: `/${resource}`, method: 'POST', body }), invalidatesTags: (r, e, { resource }) => [{ type: 'List', id: resource }, 'Overview', 'Notifications'] }),
+    deleteRecord: b.mutation({ query: ({ resource, id }) => ({ url: `/${resource}/${encodeURIComponent(id)}`, method: 'DELETE' }), invalidatesTags: (r, e, { resource, id }) => [{ type: 'List', id: resource }, { type: 'List', id: `${resource}:${id}` }, 'Overview', 'Notifications'] }),
     patchRecord: b.mutation({ query: ({ resource, id, body }) => ({ url: `/${resource}/${encodeURIComponent(id)}`, method: 'PATCH', body }), invalidatesTags: (r, e, { resource, id }) => [{ type: 'List', id: resource }, { type: 'List', id: `${resource}:${id}` }, 'Overview', 'Notifications'] }),
     // TDS
     tdsReport: b.query({ query: fy => ({ url: '/tds/report', params: fy ? { fy } : {} }), providesTags: [{ type: 'List', id: 'tds' }, { type: 'List', id: 'invoices' }] }),
@@ -104,7 +105,7 @@ export const api = createApi({
   }),
 });
 
-export const { useLoginMutation, useLogoutMutation, useForgotPasswordMutation, useMeQuery, useOverviewQuery, useListQuery, useOneQuery, useRentRollQuery, useRentStatusQuery, useDepositsQuery, useScheduleQuery, useLedgerQuery, useNotificationsQuery, useNotificationsReadMutation, useNotificationDeleteMutation, useNotificationsClearMutation, useCreateRecordMutation, usePatchRecordMutation, useTdsReportQuery, useOwnerF16Query, useMobileSiteQuery, useInspectionsQuery, useInspectionQuery, useStartInspectionMutation, usePatchInspectionMutation, usePatchInspectionItemMutation, useInspectionActionMutation, useRegisterStartMutation, useRegisterVerifyMutation, useRegisterMutation, useDeleteAccountMutation, useInvoiceDefaultsQuery, useDepositRequestsQuery, useDepositAnswerMutation, useThreadsQuery, useThreadQuery, useThreadReadMutation, useSendMessageMutation } = api;
+export const { useLoginMutation, useLogoutMutation, useForgotPasswordMutation, useMeQuery, useOverviewQuery, useListQuery, useOneQuery, useRentRollQuery, useRentStatusQuery, useDepositsQuery, useScheduleQuery, useLedgerQuery, useNotificationsQuery, useNotificationsReadMutation, useNotificationDeleteMutation, useNotificationsClearMutation, useCreateRecordMutation, usePatchRecordMutation, useDeleteRecordMutation, useTdsReportQuery, useOwnerF16Query, useMobileSiteQuery, useInspectionsQuery, useInspectionQuery, useStartInspectionMutation, usePatchInspectionMutation, usePatchInspectionItemMutation, useInspectionActionMutation, useRegisterStartMutation, useRegisterVerifyMutation, useRegisterMutation, useDeleteAccountMutation, useInvoiceDefaultsQuery, useDepositRequestsQuery, useDepositAnswerMutation, useThreadsQuery, useThreadQuery, useThreadReadMutation, useSendMessageMutation } = api;
 
 export const SLA_HOURS = { P1: 4, P2: 24, P3: 72, P4: 168 };
 export const PRI_LABEL = { P1: 'P1 Critical', P2: 'P2 High', P3: 'P3 Normal', P4: 'P4 Low' };

@@ -8,6 +8,7 @@ import { signOut } from '../../store/slices/authSlice';
 import { colors, ms, s, vs } from '../../theme';
 import { Screen, AppText, Icon, Button, ConfirmDialog, Avatar, Chip, ListRow } from '../../components';
 import { sections, staffUser } from '../../mock/data';
+import { useAccess, SECTION_MODULE } from '../../store/access';
 
 function SectionRow({ icon, title, sub, subTone, onPress, last }) {
   return (
@@ -22,6 +23,9 @@ export default function AllSectionsScreen() {
   const dispatch = useAppDispatch();
   const { role, user } = useAppSelector(st => st.auth);
   const [askOut, setAskOut] = useState(false);
+  const { level } = useAccess();
+  // sections this person may open (module access set on the web); view-only ones say so
+  const visible = Object.entries(sections).map(([group, items]) => [group, items.filter(it => level(SECTION_MODULE[it.to]) !== 'none').map(it => (level(SECTION_MODULE[it.to]) === 'view' ? { ...it, sub: 'View only', subTone: 'amber' } : it))]).filter(([, items]) => items.length);
   const u = user || staffUser;
   return (
     <Screen tabs>
@@ -33,7 +37,7 @@ export default function AllSectionsScreen() {
         </View>
         <Chip label={role === 'admin' ? 'Admin' : 'Staff'} tone="teal" dot={false} size="sm" />
       </View>
-      {Object.entries(sections).map(([group, items]) => (
+      {visible.map(([group, items]) => (
         <View key={group}>
           <AppText variant="eyebrow" color="muted" style={styles.group}>{group.toUpperCase()}</AppText>
           <View>

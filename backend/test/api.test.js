@@ -407,6 +407,33 @@ test('user management: search/pagination, roles, temporary passwords, permission
 /* ---------------- Role scope, computed filters, media links ---------------- */
 const tokenFor = async email => (await (await login({ login: email, password: 'Trust@1234' })).json()).data
 
+test('module access: staff get no access, view only or full per module; admins set it', async () => {
+  const c = await call('POST', '/users', { name: 'Module Tester', email: 'modules@trustlab.example', role: 'staff', password: 'Trust@1234', perms: { tickets: 'view', tds: 'none', properties: 'none' } })
+  assert.equal(c.status, 201)
+  assert.deepEqual(c.body.data.perms, { tickets: 'view', tds: 'none', properties: 'none' })
+  const bad = await call('PATCH', `/users/${c.body.data.id}`, { perms: { tickets: 'edit' } })
+  assert.equal(bad.status, 400); assert.match(bad.body.message, /No access, View only or Full/)
+  const s = (await tokenFor('modules@trustlab.example')).accessToken
+  assert.equal((await call('GET', '/tickets', null, s)).status, 200) // view
+  const w = await call('POST', '/tickets', { no: 'TKT-9001', propertyId: 'p1', title: 'Blocked', priority: 'P3' }, s)
+  assert.equal(w.status, 403); assert.match(w.body.message, /view-only access to Repairs & tickets/)
+  const n = await call('GET', '/tds', null, s)
+  assert.equal(n.status, 403); assert.match(n.body.message, /don’t have access to TDS/)
+  assert.equal((await call('GET', '/tds/report', null, s)).status, 403)
+  assert.equal((await call('GET', '/properties', null, s)).status, 200) // names stay readable
+  assert.equal((await call('PATCH', '/properties/p1', { notes: 'x' }, s)).status, 403)
+  assert.equal((await call('GET', '/invoices', null, s)).status, 200) // untouched module: full
+  // a staff member cannot change module access, not even their own
+  assert.equal((await call('PATCH', `/users/${c.body.data.id}`, { perms: { tickets: 'full' } }, s)).status, 403)
+  // admin opens it up again
+  const up = await call('PATCH', `/users/${c.body.data.id}`, { perms: { tickets: 'full' } })
+  assert.equal(up.status, 200)
+  const s2 = (await tokenFor('modules@trustlab.example')).accessToken
+  assert.equal((await call('POST', '/tickets', { no: 'TKT-9001', propertyId: 'p1', title: 'Allowed now', priority: 'P3' }, s2)).status, 201)
+  assert.equal((await call('GET', '/tds', null, s2)).status, 200) // perms replaced as a whole: tds back to full
+  await call('DELETE', `/users/${c.body.data.id}`)
+})
+
 test('owners only see and change their own premises and linked records', async () => {
   const { accessToken: t } = await tokenFor('accounts@meridian.example.com') // owner o2 → property p2
   const props = await call('GET', '/properties?limit=100', undefined, t)

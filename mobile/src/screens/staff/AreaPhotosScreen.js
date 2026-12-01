@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, StepBars, PhotoArch, Footer, Button, Skeleton, ErrorState, PhotoPickerSheet, usePhotoPicker } from '../../components';
+import { Screen, AppText, Header, StepBars, PhotoArch, Footer, Button, ErrorState, PhotoPickerSheet, usePhotoPicker, SkeletonScreen, PhotoViewer } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { useInspection } from '../../store/useInspection';
 import { photoUri, kindLabel } from './inspectionUi';
@@ -20,6 +20,7 @@ export default function AreaPhotosScreen() {
   const { view, inspection: I, isLoading, error, refetch, addPhotos } = useInspection(id);
   const [pick, pickerProps] = usePhotoPicker();
   const [err, setErr] = useState('');
+  const [viewAt, setViewAt] = useState(-1); // full-screen viewer on a taken photo
   const photos = I?.roomPhotos || [];
   const canEdit = !!view?.canEdit;
   const take = async () => {
@@ -27,7 +28,7 @@ export default function AreaPhotosScreen() {
     if (files.error) { setErr(files.error); return; }
     setErr(''); addPhotos('__room', files);
   };
-  const tiles = photos.map((p, i) => ({ key: 'p' + i, state: p.local ? 'waiting' : 'photo', label: p.local ? 'Waiting' : SUGGEST[i] || `Photo ${i + 1}`, uri: photoUri(p, mediaToken), labelPosition: p.local ? 'chip' : 'left' }));
+  const tiles = photos.map((p, i) => ({ key: 'p' + i, at: i, state: p.local ? 'waiting' : 'photo', label: p.local ? 'Waiting' : SUGGEST[i] || `Photo ${i + 1}`, uri: photoUri(p, mediaToken), labelPosition: p.local ? 'chip' : 'left' }));
   if (canEdit) {
     for (let i = photos.length; i < MIN; i++) tiles.push({ key: 'n' + i, state: 'needed', label: SUGGEST[i] || 'Add photo', sub: 'Required' });
     tiles.push({ key: 'add', state: 'add', label: 'Add more', sub: 'Optional' });
@@ -42,18 +43,19 @@ export default function AreaPhotosScreen() {
       </Footer>
     ) : null}>
       <Header heading="Area photos" sub={view ? `${view.property?.name || ''} ${kindLabel(I.kind)}` : ''} />
-      {isLoading ? <Skeleton h={200} r={24} style={styles.intro} /> : error || !view ? <ErrorState title="Couldn't open this inspection" body={error || 'Not found'} action="Try again" onAction={refetch} /> : (
+      {isLoading ? <SkeletonScreen kind="detail" rows={2} style={styles.intro} /> : error || !view ? <ErrorState title="Couldn't open this inspection" body={error || 'Not found'} action="Try again" onAction={refetch} /> : (
         <>
           <StepBars steps={view.steps} />
           <AppText variant="body" color="muted" style={styles.intro}>Take one wide photo of each area: every room, washroom, terrace and the frontage. <AppText variant="bodySemi">{Math.min(photos.length, MIN)} of {MIN} done.</AppText> They save on this phone first, so no signal is fine.</AppText>
           {pairs.map((row, i) => (
             <View key={i} style={styles.row}>
-              {row.map(t => <PhotoArch key={t.key} state={t.state} label={t.label} sub={t.sub} uri={t.uri} labelPosition={t.labelPosition} onPress={canEdit ? take : undefined} style={styles.arch} />)}
+              {row.map(t => <PhotoArch key={t.key} state={t.state} label={t.label} sub={t.sub} uri={t.uri} labelPosition={t.labelPosition} onPress={t.at !== undefined ? () => setViewAt(t.at) : canEdit ? take : undefined} style={styles.arch} />)}
               {row.length === 1 ? <View style={styles.arch} /> : null}
             </View>
           ))}
         </>
       )}
+      <PhotoViewer open={viewAt >= 0} index={Math.max(0, viewAt)} uris={photos.map(p => photoUri(p, mediaToken)).filter(Boolean)} onClose={() => setViewAt(-1)} caption="Area photos" />
       <PhotoPickerSheet {...pickerProps} />
     </Screen>
   );

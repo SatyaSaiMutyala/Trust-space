@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { s, vs, ms } from '../../theme';
-import { Screen, AppText, Header, Tile, ListRow, Dropdown, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Header, Tile, ListRow, Dropdown, ErrorState, SkeletonScreen } from '../../components';
 import { useLedgerQuery, useListQuery, errorMessage, inr, fmtDate, todayISO } from '../../store/api';
 
 const fyOf = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); const a = m >= 4 ? y : y - 1; return `${String(a).slice(2)}-${String(a + 1).slice(2)}`; };
@@ -17,7 +17,7 @@ export default function OwnerLedgerScreen() {
   return (
     <Screen>
       <Header heading="Ledger" sub={d ? `FY ${d.fy}` : ''} right={d ? <Dropdown value={fy} options={(d.fys || [fy]).map(f => ({ label: `FY ${f}`, value: f }))} onSelect={setFy} style={styles.fy} /> : null} />
-      {isLoading ? <Skeleton h={220} r={18} style={styles.skel} /> : error ? <ErrorState title="Couldn't load your ledger" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
+      {isLoading ? <SkeletonScreen kind="ledger" style={styles.skel} /> : error ? <ErrorState title="Couldn't load your ledger" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
         <>
           <View style={styles.tiles}>
             <Tile tone="mist" label="Received" value={inr(d.totals.cr - d.totals.tds)} valueVariant="monoMd" compact style={styles.tile} />

@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { colors, tones, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, Icon, IconButton, EmptyState, ErrorState, ConfirmDialog, Skeleton } from '../../components';
+import { Screen, AppText, Header, Icon, IconButton, EmptyState, ErrorState, ConfirmDialog, SkeletonScreen } from '../../components';
 import { useNotificationsQuery, useNotificationsReadMutation, useNotificationDeleteMutation, useNotificationsClearMutation, errorMessage } from '../../store/api';
 
 const SHOW = 6;
@@ -32,7 +32,7 @@ export default function NotificationsScreen() {
             <Pressable onPress={() => setAskClear(true)} hitSlop={8}><AppText variant="smallSemi" color="coralInk">Delete all</AppText></Pressable>
           </View>
         ) : null} />
-      {isLoading ? [0, 1, 2].map(i => <View key={i} style={styles.skel}><Skeleton circle size={40} /><View style={styles.flex}><Skeleton w="70%" h={14} /><Skeleton w="50%" h={12} style={styles.skelGap} /></View></View>)
+      {isLoading ? <SkeletonScreen kind="list" rows={7} />
         : error ? <ErrorState title="Couldn't load notifications" body={errorMessage(error)} action="Try again" onAction={refetch} />
           : !items.length ? <EmptyState title="Nothing new" body="You are up to date. New approvals, repairs and messages will show here." /> : (
             <>

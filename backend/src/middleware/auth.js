@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken'
 import { verifyAccess, verifyMedia } from '../auth/tokens.js'
 import { User, Session } from '../models/auth.js'
 import { ApiError } from '../utils/ApiError.js'
+import { assertModule } from '../auth/modules.js'
 
 const unauth = (message, code = 'unauthenticated') => new ApiError(401, message, { code })
 
@@ -23,6 +24,7 @@ export async function requireAuth(req, res, next) {
   if (user.passwordChangedAt && claims.iat * 1000 < new Date(user.passwordChangedAt).getTime() - 1000) throw unauth('Your password was changed. Please sign in again.', 'session_ended')
   req.user = user
   req.sessionId = claims.sid
+  assertModule(req) // per-module access for TrustLab staff (auth/modules.js)
   next()
 }
 

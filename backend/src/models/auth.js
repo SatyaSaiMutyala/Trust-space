@@ -14,6 +14,7 @@ const userSchema = new mongoose.Schema({
   role: { type: String, enum: ['admin', 'staff', 'owner', 'franchisee'], required: true },
   ownerId: String, // role = owner
   partnerId: String, // role = franchisee
+  perms: mongoose.Schema.Types.Mixed, // role = staff: { module: 'none' | 'view' | 'full' } (auth/modules.js); missing = full
   matchUuid: { type: String, default: null }, // PACE cross-app person key (identity-hub provisioning)
   status: { type: String, enum: ['active', 'disabled', 'pending'], default: 'active' }, // pending = owner sign-up waiting for approval
   signup: mongoose.Schema.Types.Mixed, // what the owner told us at sign-up (property code / name, co-owners…)
@@ -88,6 +89,6 @@ export const digitsOf = phone => { const d = String(phone || '').replace(/\D/g, 
 /** User as sent to clients — never includes the password hash or lock counters. */
 export function publicUser(u) {
   if (!u) return u
-  const { _id, name, email, phone, role, ownerId, partnerId, status, lastLoginAt, createdAt, updatedAt, lockedUntil, signup } = u
-  return { id: _id, name, email, phone, role, ownerId, partnerId, status, locked: !!(lockedUntil && new Date(lockedUntil) > new Date()), lastLoginAt, createdAt, updatedAt, ...(signup ? { signup } : {}) }
+  const { _id, name, email, phone, role, ownerId, partnerId, status, lastLoginAt, createdAt, updatedAt, lockedUntil, signup, perms } = u
+  return { id: _id, name, email, phone, role, ownerId, partnerId, ...(role === 'staff' ? { perms: perms || {} } : {}), status, locked: !!(lockedUntil && new Date(lockedUntil) > new Date()), lastLoginAt, createdAt, updatedAt, ...(signup ? { signup } : {}) }
 }

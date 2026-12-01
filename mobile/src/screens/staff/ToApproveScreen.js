@@ -9,11 +9,13 @@ import { Screen, AppText, Header, Stepper, Avatar, Icon, Footer, Button, SwipeTo
 import { useListQuery, useOneQuery, usePatchRecordMutation, errorMessage, inr, perLabel, fmtDate } from '../../store/api';
 import { useLookup } from '../../store/hooks';
 import { useAppSelector } from '../../store/hooks';
+import { useAccess } from '../../store/access';
 
 const initials = n => String(n || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
 const STEPS = { Submitted: 1, Verified: 2, Approved: 3, Paid: 4, Rejected: 0 };
 
 export default function ToApproveScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const route = useRoute();
   const user = useAppSelector(st => st.auth.user);
@@ -65,7 +67,7 @@ export default function ToApproveScreen() {
     <View style={styles.doneRow}><AppText variant="body" color="muted" style={styles.flex}>{state === 'Submitted' ? 'Not verified yet. Accounts verify it on the web first.' : `This ${inv.voucher ? 'payment' : 'invoice'} is ${state.toLowerCase()}.`}</AppText><Button title={i < list.length - 1 ? 'Next' : 'Done'} variant="secondary" onPress={next} /></View>
   );
   return (
-    <Screen bg="canvas" padded={false} footer={footer ? <Footer hint={err || undefined} hintColor="coralInk">{footer}</Footer> : null}>
+    <Screen bg="canvas" padded={false} footer={footer && canChange('invoices') ? <Footer hint={err || undefined} hintColor="coralInk">{footer}</Footer> : null}>
       <View style={styles.pad}>
         <Header heading="To approve" right={list.length ? <AppText variant="mono" color="muted" style={styles.count}>{i + 1} of {list.length}</AppText> : null} />
       </View>

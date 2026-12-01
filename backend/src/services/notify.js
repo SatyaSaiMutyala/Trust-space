@@ -8,7 +8,7 @@
  *   leases        new deposit adjustment proposed → that owner; agreed/declined → tenant side
  *   sign-ups      new pending account → admins and staff; approved → the owner
  */
-import { pushToUsers, ownerUsers, tenantUsers, propertyOwnerIds } from './push.js'
+import { pushToUsers, ownerUsers, tenantUsers, partnerUsers, propertyOwnerIds } from './push.js'
 import { emitUsers, emitThread } from './realtime.js'
 import { models } from '../models/index.js'
 import { User } from '../models/auth.js'
@@ -95,10 +95,18 @@ export const notify = {
   }),
   signupApproved: safe(async u => pushToUsers([u._id], { title: 'Your account is ready', body: 'Sign in to see your property, invoices and messages.', link: 'truspace://home', web: '/', tag: 'account' })),
 
+  /** After a delete (crud.js): open screens drop the record at once. */
+  afterDelete: safe(async (path, rec) => {
+    const [t, o] = rec && rec.propertyId ? await Promise.all([tenantUsers(rec.propertyId), ownerUsers(await propertyOwnerIds(rec.propertyId))]) : [await tenantUsers(null), []]
+    emitUsers(t.concat(o), 'record:changed', { path, id: rec?.id || rec?._id, propertyId: rec?.propertyId, deleted: true })
+  }),
+
   /** After a generic save (crud.js): route by resource. prev = the record before (null on create). */
   afterSave: safe(async (path, prev, rec, user) => {
     // live refresh for everyone concerned with the property (incl. the actor's other devices); pushes follow per event
     if (rec && rec.propertyId) { const [t, o] = await Promise.all([tenantUsers(rec.propertyId), ownerUsers(await propertyOwnerIds(rec.propertyId))]); emitUsers(t.concat(o), 'record:changed', { path, id: rec.id, propertyId: rec.propertyId }) }
+    // sites and owners have no property: tell the staff, plus the partner who proposed the site or the owner it is about
+    else if (rec && (path === 'sites' || path === 'owners')) { const [t, x] = await Promise.all([tenantUsers(null), path === 'sites' ? partnerUsers(rec.partnerId) : ownerUsers([rec.id || rec._id])]); emitUsers(t.concat(x), 'record:changed', { path, id: rec.id, propertyId: rec.propertyId }) }
     if (path === 'messages' && !prev) return notify.messageSent(rec, user)
     if (path === 'invoices') return notify.invoiceChanged(prev, rec, user)
     if (path === 'tickets') return notify.ticketSaved(prev, rec, user)

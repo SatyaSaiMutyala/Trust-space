@@ -37,13 +37,14 @@ export function createAccount(fd, onError) {
 /** Open the edit drawer for an account (the row as listed on Portal access). */
 export const editAccount = u => openDrawer({ kind: 'user', user: u })
 /** PATCH /api/users/:id from the edit drawer. A blank password keeps the current one. */
-export async function updateAccount(u, fd, onError) {
+export async function updateAccount(u, fd, onError, perms) {
   const role = fd.get('role') || u.role
   const body = { id: u.id, name: (fd.get('name') || '').trim(), email: (fd.get('email') || '').trim(), phone: (fd.get('phone') || '').trim(), role }
   if (role === 'owner') body.ownerId = fd.get('ownerId') || ''
   if (role === 'franchisee') body.partnerId = fd.get('partnerId') || ''
   const pw = fd.get('password')
   if (pw) body.password = pw
+  if (perms && role === 'staff') body.perms = perms
   const res = await run('updateUser', body, onError)
   if (res) closeDrawer()
   return res

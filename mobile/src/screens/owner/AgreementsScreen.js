@@ -3,7 +3,7 @@
 import React from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { colors, ms, vs } from '../../theme';
-import { Screen, AppText, Header, Icon, IconButton, ListRow, Chip, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Header, Icon, IconButton, ListRow, Chip, ErrorState, SkeletonRows } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { useOwnerF16Query, useListQuery, errorMessage, inr, fmtDate, fileUrl } from '../../store/api';
 import { useLookup } from '../../store/hooks';
@@ -20,13 +20,13 @@ export default function AgreementsScreen() {
     <Screen>
       <Header heading="Agreements" />
       <AppText variant="title" color="muted" style={styles.group}>Lease documents</AppText>
-      {leases.isLoading ? <Skeleton h={60} r={14} /> : (leases.data?.data || []).map((L, i, arr) => (
+      {leases.isLoading ? <SkeletonRows rows={3} /> : (leases.data?.data || []).map((L, i, arr) => (
         <ListRow key={L.id} left={<View style={styles.icon}><Icon name="file-text" size={22} color={colors.teal} /></View>} title={`Lease agreement · ${props.name(L.propertyId)}`} sub={`${L.ref} · ${fmtDate(L.start)} – ${fmtDate(L.end)}${L.registered ? ' · registered' : ''}`} right={<Chip label={L.status === 'Draft' ? 'Draft' : 'Signed'} tone={L.status === 'Draft' ? 'grey' : 'teal'} size="sm" />} divider={i < arr.length - 1} />
       ))}
       {docs.map((d, i) => <ListRow key={d.id + i} left={<View style={styles.icon}><Icon name="file" size={22} color={colors.teal} /></View>} title={d.name || 'Document'} sub={d.lease.ref} right={<IconButton name="download" variant="sunk" size={40} iconSize={20} color={colors.teal} onPress={() => open(d.id || d.file)} accessibilityLabel="Open document" />} />)}
       {!leases.isLoading && !(leases.data?.data || []).length ? <AppText variant="body" color="muted">No lease on file yet.</AppText> : null}
       <AppText variant="title" color="muted" style={styles.group}>Form 16A (TDS certificates)</AppText>
-      {f16.isLoading ? <Skeleton h={60} r={14} /> : f16.error ? <ErrorState title="Couldn't load Form 16A" body={errorMessage(f16.error)} action="Try again" onAction={f16.refetch} /> : q.length ? q.map((x, i) => (
+      {f16.isLoading ? <SkeletonRows rows={2} /> : f16.error ? <ErrorState title="Couldn't load Form 16A" body={errorMessage(f16.error)} action="Try again" onAction={f16.refetch} /> : q.length ? q.map((x, i) => (
         <ListRow key={`${x.fy}-${x.q}`} left={<View style={styles.icon}><Icon name="download" size={22} color={x.file ? colors.teal : colors.muted} /></View>} title={`Form 16A, Q${x.q} FY ${x.fy}`} sub={`TDS ${inr(x.tds)} on ${inr(x.base)}${x.issuedOn ? ` · issued ${fmtDate(x.issuedOn)}` : ` · due ${fmtDate(x.due)}`}`}
           right={x.file ? <IconButton name="download" variant="sunk" size={40} iconSize={20} color={colors.teal} onPress={() => open(x.file)} accessibilityLabel="Download Form 16A" /> : <Chip label={x.issuedOn ? 'Issued' : 'Not yet'} tone={x.issuedOn ? 'teal' : 'grey'} size="sm" />} divider={i < q.length - 1} />
       )) : <AppText variant="body" color="muted">No TDS deducted yet this year.</AppText>}

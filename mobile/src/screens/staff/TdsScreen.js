@@ -4,15 +4,17 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, Segmented, Tile, Button, Chip, ListRow, SectionHeader, Card, Icon, Dropdown, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Header, Segmented, Tile, Button, Chip, ListRow, SectionHeader, Card, Icon, Dropdown, ErrorState, SkeletonScreen } from '../../components';
 import { useTdsReportQuery, errorMessage, inr, perLabel, fmtDate } from '../../store/api';
 import { useLookup } from '../../store/hooks';
+import { useAccess } from '../../store/access';
 
 const TONE = { Deposited: 'teal', 'Deposited late': 'amber', Due: 'amber', Overdue: 'coral', Nil: 'grey', 'Not due': 'grey', Filed: 'teal', 'Not filed': 'amber', Issued: 'teal' };
 const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const daysBetween = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 864e5));
 
 export default function TdsScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const [tab, setTab] = useState('monthly');
   const [fy, setFy] = useState(undefined);
@@ -28,7 +30,7 @@ export default function TdsScreen() {
     <Screen>
       <Header heading="TDS" right={R ? <Dropdown value={R.fy} options={R.fys.map(f => ({ label: `FY ${f}`, value: f }))} onSelect={setFy} style={styles.fy} /> : null} />
       <Segmented value={tab} onChange={setTab} style={styles.seg} options={[{ label: 'Monthly', value: 'monthly' }, { label: 'Challans', value: 'challans' }, { label: 'Returns', value: 'returns' }, { label: 'PAN', value: 'pan' }]} />
-      {isLoading ? <><Skeleton h={80} r={18} style={styles.skel} /><Skeleton h={160} r={22} style={styles.skel} /></>
+      {isLoading ? <><SkeletonScreen kind="ledger" rows={5} style={styles.skel} /></>
         : error ? <ErrorState title="Couldn't load TDS" body={errorMessage(error)} action="Try again" onAction={refetch} />
           : tab === 'monthly' ? (
             <>
@@ -45,10 +47,10 @@ export default function TdsScreen() {
                       <View key={l} style={styles.lateCol}><AppText variant="small" color="#F8D5C5">{l}</AppText><AppText variant="monoMd" color="white">{v}</AppText></View>
                     ))}
                   </View>
-                  <Button title="Record challan" variant="white" color={colors.coral} onPress={() => nav.navigate('RecordChallan', { month: late.m, amount: late.bal, interest: late.late, ws: R.ws })} style={styles.record} />
+                  {canChange('tds') ? <Button title="Record challan" variant="white" color={colors.coral} onPress={() => nav.navigate('RecordChallan', { month: late.m, amount: late.bal, interest: late.late, ws: R.ws })} style={styles.record} /> : null}
                 </View>
               ) : null}
-              <SectionHeader title="Register" action={!late ? 'Record challan' : undefined} onAction={() => nav.navigate('RecordChallan', { ws: R.ws })} />
+              <SectionHeader title="Register" action={!late && canChange('tds') ? 'Record challan' : undefined} onAction={() => nav.navigate('RecordChallan', { ws: R.ws })} />
               {rows.slice().reverse().map((r, i, arr) => (
                 <ListRow key={r.m} divider={i < arr.length - 1}
                   title={<AppText variant="title" style={styles.month}>{perLabel(r.m)}{r.m === R.today.slice(0, 7) ? <AppText variant="body" color="muted"> so far</AppText> : null}</AppText>}
@@ -71,7 +73,7 @@ export default function TdsScreen() {
           ) : tab === 'challans' ? (
             <View style={styles.list}>
               {R.challans.length ? R.challans.map((c, i) => <ListRow key={c.id} title={perLabel(c.month)} sub={`${c.challanNo ? `Challan ${c.challanNo}` : 'Challan'}${c.bsr ? ` · BSR ${c.bsr}` : ''} · paid ${fmtDate(c.paidOn)}${c.interest ? ` · interest ${inr(c.interest)}` : ''}`} right={<AppText variant="monoMd">{inr(c.amount)}</AppText>} divider={i < R.challans.length - 1} />) : <AppText variant="body" color="muted">No challans recorded this year.</AppText>}
-              <Button title="Record challan" variant="tonal" size="md" icon="plus" onPress={() => nav.navigate('RecordChallan', { ws: R.ws })} style={styles.add} />
+              {canChange('tds') ? <Button title="Record challan" variant="tonal" size="md" icon="plus" onPress={() => nav.navigate('RecordChallan', { ws: R.ws })} style={styles.add} /> : null}
             </View>
           ) : tab === 'returns' ? (
             <View style={styles.list}>

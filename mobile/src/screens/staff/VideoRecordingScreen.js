@@ -33,7 +33,7 @@ export default function VideoRecordingScreen() {
   const { role } = useAppSelector(st => st.auth);
   const { view, inspection: I, setVideo } = useInspection(id);
   const owner = role === 'owner';
-  const ownerAllowed = !!view && (owner ? view.canOwnerVideo : view.canOwnerVideo || I.status === 'Signed');
+  const ownerAllowed = !!view && (owner ? view.canOwnerVideo : (view.canOwnerVideo || I.status === 'Signed') && view.canEdit);
   const tenantAllowed = !!view && !owner && view.canEdit;
   const [who, setWho] = useState(owner ? 'owner' : 'tdpl');
   const [front, setFront] = useState(owner);

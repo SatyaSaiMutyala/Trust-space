@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { colors, s, vs, ms } from '../../theme';
-import { Screen, AppText, Header, ErrorState, ListRow, Tile, Dropdown, Skeleton } from '../../components';
+import { Screen, AppText, Header, ErrorState, ListRow, Tile, Dropdown, SkeletonScreen } from '../../components';
 import { useLedgerQuery, errorMessage, inr, fmtDate, todayISO } from '../../store/api';
 import { useLookup } from '../../store/hooks';
 
@@ -21,7 +21,7 @@ export default function OwnerLedgersScreen() {
         <Dropdown value={ownerId} options={[{ label: 'All owners', value: '' }, ...owners.list.map(o => ({ label: o.name, value: o.id }))]} onSelect={setOwnerId} searchable style={styles.flex} />
         <Dropdown value={fy} options={(d?.fys || [fy]).map(f => ({ label: `FY ${f}`, value: f }))} onSelect={setFy} style={styles.fy} />
       </View>
-      {isLoading ? <Skeleton h={220} r={18} style={styles.skel} /> : error ? <ErrorState title="Couldn't load this ledger" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
+      {isLoading ? <SkeletonScreen kind="ledger" style={styles.skel} /> : error ? <ErrorState title="Couldn't load this ledger" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
         <>
           <View style={styles.tiles}>
             <Tile tone="grey" label="Invoiced" value={inr(d.totals.dr)} valueVariant="monoMd" compact />

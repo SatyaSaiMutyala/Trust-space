@@ -10,3 +10,13 @@ export const store = configureStore({
   reducer: { auth, ui, signup, offline, [api.reducerPath]: api.reducer },
   middleware: gdm => gdm().concat(api.middleware),
 });
+
+// A different person on this phone must never see the last one's data: whenever the signed-in user changes
+// (sign out, sign in as someone else, session ended), drop the whole API cache so every screen loads fresh.
+let lastUser = store.getState().auth.user?.id || null;
+store.subscribe(() => {
+  const id = store.getState().auth.user?.id || null;
+  if (id === lastUser) return;
+  lastUser = id;
+  store.dispatch(api.util.resetApiState());
+});

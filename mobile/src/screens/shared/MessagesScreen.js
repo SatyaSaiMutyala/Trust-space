@@ -4,7 +4,7 @@ import React, { useCallback, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { colors, ms, vs } from '../../theme';
-import { Screen, AppText, ListRow, AvatarGroup, Input, Skeleton, ErrorState, EmptyState } from '../../components';
+import { Screen, AppText, ListRow, AvatarGroup, ErrorState, EmptyState, SkeletonScreen, SearchBar } from '../../components';
 import { useThreadsQuery, errorMessage } from '../../store/api';
 
 /** "10:31" today, "Yesterday", a weekday within the week, else "05 Oct". */
@@ -31,8 +31,8 @@ export default function MessagesScreen() {
     <Screen tabs>
       <AppText variant="display" style={styles.title}>Messages</AppText>
       {d?.unread ? <AppText variant="body" color="muted" style={styles.sub}>{data.message}</AppText> : null}
-      {(d?.threads || []).length > 5 ? <Input value={q} onChangeText={setQ} placeholder="Search property or owner" compact style={styles.search} /> : null}
-      {isLoading ? <><Skeleton h={64} r={16} style={styles.skel} /><Skeleton h={64} r={16} style={styles.skel} /><Skeleton h={64} r={16} style={styles.skel} /></>
+      {(d?.threads || []).length > 5 ? <SearchBar value={q} onChangeText={setQ} placeholder="Search property or owner" style={styles.search} /> : null}
+      {isLoading ? <><SkeletonScreen kind="list" rows={7} style={styles.skel} /></>
         : error && !d ? <ErrorState title="Couldn't load messages" body={errorMessage(error)} action="Try again" onAction={refetch} />
           : !list.length ? <EmptyState title={q ? 'No match' : 'No conversations yet'} body={q ? 'Try another name.' : 'Open a property and tap Message to start one.'} />
             : list.map((t, i) => (

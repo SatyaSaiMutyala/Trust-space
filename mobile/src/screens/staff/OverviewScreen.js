@@ -4,7 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Avatar, IconButton, HeroCard, Donut, Tile, ListRow, CountBadge, SectionHeader, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Avatar, IconButton, HeroCard, Donut, Tile, ListRow, CountBadge, SectionHeader, ErrorState, SkeletonScreen } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { useOverviewQuery, errorMessage, inr } from '../../store/api';
 
@@ -17,21 +17,7 @@ function Legend({ color, label }) {
   );
 }
 
-function LoadingBody() {
-  return (
-    <View>
-      <Skeleton h={170} r={22} tone="mist" style={styles.hero} />
-      <View style={styles.tiles}><Skeleton h={96} r={18} style={styles.half} /><Skeleton h={96} r={18} style={styles.half} /></View>
-      <View style={styles.tiles}><Skeleton h={96} r={18} style={styles.half} /><Skeleton h={96} r={18} style={styles.half} /></View>
-      {[0, 1].map(i => (
-        <View key={i} style={styles.skelRow}>
-          <Skeleton circle size={40} />
-          <View style={styles.flex}><Skeleton w="70%" h={14} /><Skeleton w="45%" h={12} style={styles.skelGap} /></View>
-        </View>
-      ))}
-    </View>
-  );
-}
+function LoadingBody() { return <SkeletonScreen kind="home" /> }
 
 export default function OverviewScreen() {
   const nav = useNavigation();

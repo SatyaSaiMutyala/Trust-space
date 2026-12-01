@@ -8,7 +8,7 @@
    scrolling keeps the keyboard open (tap outside a field or the keyboard key to close it). `avoidKeyboard={false}` turns all of this off for a screen. */
 import React, { useMemo, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import useBottomInset from './useBottomInset';
 import useKeyboardOverlap, { KeyboardScope, useReveal } from './useKeyboardOverlap';
 import { colors, gutter, tabBarSpace, vs } from '../theme';
@@ -17,6 +17,10 @@ export { KeyboardScope };
 
 export default function Screen({ children, scroll = true, padded = true, tabs = false, bg = 'surface', topBg, header, footer, edges, style, contentStyle, keyboard = 'handled', stickyHeaderIndices, avoidKeyboard = true }) {
   const { gap } = useBottomInset();
+  // The safe-area padding is applied here in JS from the provider's insets (known before the first frame, see App.js),
+  // not by the native SafeAreaView, which pads one layout pass late and re-pads when its edges change — the header
+  // would sit under the status bar while a screen loads and drop into place once the data (and a footer) arrived.
+  const insets = useSafeAreaInsets();
   const boxRef = useRef(null);
   const scrollRef = useRef(null);
   const overlap = useKeyboardOverlap(boxRef, avoidKeyboard);
@@ -25,6 +29,7 @@ export default function Screen({ children, scroll = true, padded = true, tabs = 
 
   // Tab screens: the floating bar is absolute, so the scroll content needs room for the bar plus its clearance from the edge.
   const edgeList = edges || (footer || tabs ? ['top', 'left', 'right'] : ['top', 'left', 'right', 'bottom']);
+  const safePad = { paddingTop: edgeList.includes('top') ? insets.top : 0, paddingBottom: edgeList.includes('bottom') ? insets.bottom : 0, paddingLeft: edgeList.includes('left') ? insets.left : 0, paddingRight: edgeList.includes('right') ? insets.right : 0 };
   const inner = [padded && styles.padded, tabs && { paddingBottom: tabBarSpace + gap(vs(10)) }, contentStyle];
   const body = scroll
     ? <ScrollView ref={scrollRef} style={styles.grow} contentContainerStyle={[styles.growContent, inner]} keyboardShouldPersistTaps={keyboard} keyboardDismissMode="none"
@@ -34,7 +39,7 @@ export default function Screen({ children, scroll = true, padded = true, tabs = 
     : <View style={[styles.grow, inner]}>{children}</View>;
   return (
     // topBg colours the status-bar strip (the safe area) separately, e.g. a white pinned header over a grey page
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors[topBg || bg] || topBg || bg }, style]} edges={edgeList}>
+    <View style={[styles.safe, { backgroundColor: colors[topBg || bg] || topBg || bg }, safePad, style]}>
       <KeyboardScope.Provider value={scope}>
         <View ref={boxRef} style={[styles.grow, { backgroundColor: colors[bg] || bg, paddingBottom: overlap }]}>
           {header}
@@ -42,7 +47,7 @@ export default function Screen({ children, scroll = true, padded = true, tabs = 
           {footer}
         </View>
       </KeyboardScope.Provider>
-    </SafeAreaView>
+    </View>
   );
 }
 

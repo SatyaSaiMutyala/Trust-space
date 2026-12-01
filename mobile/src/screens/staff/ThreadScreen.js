@@ -6,11 +6,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Image, Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
 import { colors, ms, s, vs, gutter, fonts, shadows } from '../../theme';
-import { Screen, AppText, IconButton, AvatarGroup, Card, Icon, Chip, MessageBubble, Footer, Skeleton, ErrorState, PhotoPickerSheet, usePhotoPicker, Arch, PickerSheet } from '../../components';
+import { Screen, AppText, IconButton, AvatarGroup, Card, Icon, Chip, MessageBubble, Footer, ErrorState, PhotoPickerSheet, usePhotoPicker, Arch, PickerSheet, SkeletonScreen } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { joinThread, leaveThread, sendTyping } from '../../store/realtime';
 import { useThreadQuery, useThreadReadMutation, useSendMessageMutation, useOneQuery, errorMessage, fileUrl } from '../../store/api';
 import { uploadAll } from '../../store/uploads';
+import { useAccess } from '../../store/access';
 
 const KINDS = [{ value: 'Message', label: 'Message' }, { value: 'Notice', label: 'Formal notice' }, { value: 'Approval request', label: 'Approval request' }];
 const KIND_ICON = { Message: 'message', Notice: 'file-text', 'Approval request': 'check-circle' };
@@ -32,6 +33,7 @@ function Files({ files, mediaToken, out }) {
 }
 
 export default function ThreadScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const route = useRoute();
   const propertyId = route.params?.propertyId || route.params?.id;
@@ -124,7 +126,7 @@ export default function ThreadScreen() {
         </Pressable>
         <IconButton name="building" variant="mist" size={40} iconSize={20} onPress={() => nav.navigate('PropertyDetail', { id: propertyId })} accessibilityLabel="Open property" />
       </View>
-    )} footer={(
+    )} footer={canChange('messages') && (
       <Footer stacked flat hint={err || undefined} hintColor="coralInk">
         {kind !== 'Message' ? (
           <Pressable onPress={() => setKindOpen(true)} style={styles.kindRow} accessibilityRole="button" accessibilityLabel="Change message type">
@@ -148,7 +150,7 @@ export default function ThreadScreen() {
         </View>
       </Footer>
     )}>
-      {isLoading ? <View style={styles.list}><Skeleton h={60} r={20} /><Skeleton h={60} r={20} style={styles.skelRight} /><Skeleton h={100} r={20} /></View>
+      {isLoading ? <View style={styles.list}><SkeletonScreen kind="thread" /></View>
         : error && !d ? <View style={styles.list}><ErrorState title="Couldn't load this conversation" body={errorMessage(error)} action="Try again" onAction={refetch} /></View>
           : <FlatList ref={listRef} data={rows} inverted keyExtractor={r => r.key} renderItem={render} contentContainerStyle={styles.list} keyboardDismissMode="none" keyboardShouldPersistTaps="handled"
               ListEmptyComponent={<View style={styles.emptyFlip}><AppText variant="body" color="muted" center>No messages yet. Start the conversation below.</AppText></View>} />}

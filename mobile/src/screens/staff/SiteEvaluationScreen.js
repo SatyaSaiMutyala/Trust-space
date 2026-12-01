@@ -5,16 +5,18 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs, gutter } from '../../theme';
-import { Screen, AppText, Header, Icon, Chip, FilterChip, PhotoTile, Gauge, Footer, Button, SectionHeader, Skeleton, ErrorState, BottomSheet, ChoiceChip, Input, ConfirmDialog, PhotoPickerSheet, usePhotoPicker } from '../../components';
+import { Screen, AppText, Header, Icon, Chip, FilterChip, PhotoTile, Gauge, Footer, Button, SectionHeader, ErrorState, BottomSheet, ChoiceChip, Input, ConfirmDialog, PhotoPickerSheet, usePhotoPicker, SkeletonScreen } from '../../components';
 import { uploadAll } from '../../store/uploads';
 import { useMobileSiteQuery, usePatchRecordMutation, errorMessage, inr, fmtDate, fileUrl } from '../../store/api';
 import { useAppSelector } from '../../store/hooks';
+import { useAccess } from '../../store/access';
 
 const STAGE_TONE = { Scouted: 'grey', Scrutiny: 'blue', Shortlisted: 'blue', Negotiation: 'blue', Acceptance: 'amber', Approved: 'teal', Agreement: 'teal', 'Take-over': 'teal', Operational: 'teal', Opened: 'teal', 'On hold': 'grey', Rejected: 'coral' };
 const V_TONE = { Pass: 'teal', Concern: 'amber', Fail: 'coral', 'N/A': 'grey' };
 const CATCH_MAX = { Medical: 30, Residential: 30, Corporate: 10, Visibility: 15, Competition: 15 };
 
 export default function SiteEvaluationScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const route = useRoute();
   const id = route.params?.id;
@@ -65,7 +67,7 @@ export default function SiteEvaluationScreen() {
   const canReject = staff && !['Rejected', 'Approved', 'Agreement', 'Take-over', 'Operational', 'Opened'].includes(stage);
   const photos = st ? (st.photos || []) : [];
   return (
-    <Screen padded={false} footer={st && (canSend || canApprove || canReject || role === 'franchise') ? (
+    <Screen padded={false} footer={canChange('sites') && st && (canSend || canApprove || canReject || role === 'franchise') ? (
       <Footer hint={err || (d.score.done < d.score.total ? `Still to do: ${d.score.total - d.score.done} checklist item${d.score.total - d.score.done === 1 ? '' : 's'}${d.catch.filled ? '' : ', catchment'}` : `${d.score.verdict} · ${d.score.pct}%`)} hintColor={err ? 'coralInk' : 'muted'}>
         {canReject ? <Button title="Reject" variant="danger" onPress={() => setReject(true)} /> : null}
         {canApprove ? <Button title="Approve site" variant="primary" full onPress={() => setConfirm({ stage: 'Approved', title: 'Approve this site?', text: 'It moves to the agreement stage and the partner is told.' })} disabled={d.score.crit.length > 0} /> : null}
@@ -74,7 +76,7 @@ export default function SiteEvaluationScreen() {
       </Footer>
     ) : null}>
       <View style={styles.pad}>
-        {isLoading ? <><Header heading="Site" /><Skeleton h={130} r={20} style={styles.skel} /><Skeleton h={140} r={24} style={styles.skel} /></>
+        {isLoading ? <><Header heading="Site" /><SkeletonScreen kind="detail" rows={2} style={styles.skel} /></>
           : error || !st ? <><Header heading="Site" /><ErrorState title="Couldn't load this site" body={errorMessage(error)} action="Try again" onAction={refetch} /></> : null}
       </View>
       {st ? (
@@ -95,8 +97,8 @@ export default function SiteEvaluationScreen() {
           </ScrollView>
           <View style={styles.pad}>
             <View style={styles.media}>
-              <PhotoTile label={uploading === 'photos' ? 'Uploading…' : photos.length ? `${photos.length} photo${photos.length === 1 ? '' : 's'} · add` : 'Add site photos'} height={132} uri={photos[0] ? fileUrl(photos[0].id || photos[0], mediaToken) : undefined} state={photos.length ? 'photo' : 'capture'} onPress={() => addPhotos('photos')} />
-              <PhotoTile label={uploading === 'front' ? 'Uploading…' : st.frontPhoto ? 'Front view · change' : 'Front view needed'} height={132} uri={st.frontPhoto ? fileUrl(st.frontPhoto.id || st.frontPhoto, mediaToken) : undefined} state={st.frontPhoto ? 'photo' : 'capture'} onPress={() => addPhotos('front')} />
+              <PhotoTile label={uploading === 'photos' ? 'Uploading…' : photos.length ? `${photos.length} photo${photos.length === 1 ? '' : 's'}${canChange('sites') ? ' · add' : ''}` : canChange('sites') ? 'Add site photos' : 'No site photos'} height={132} uri={photos[0] ? fileUrl(photos[0].id || photos[0], mediaToken) : undefined} state={photos.length ? 'photo' : 'capture'} onPress={canChange('sites') ? () => addPhotos('photos') : undefined} />
+              <PhotoTile label={uploading === 'front' ? 'Uploading…' : st.frontPhoto ? (canChange('sites') ? 'Front view · change' : 'Front view') : canChange('sites') ? 'Front view needed' : 'No front view'} height={132} uri={st.frontPhoto ? fileUrl(st.frontPhoto.id || st.frontPhoto, mediaToken) : undefined} state={st.frontPhoto ? 'photo' : 'capture'} onPress={canChange('sites') ? () => addPhotos('front') : undefined} />
             </View>
             <View style={styles.catch}>
               <Gauge width={120} stroke={10} value={d.catch.idx / 100} color={colors.white} track="rgba(255,255,255,0.3)">
@@ -120,7 +122,7 @@ export default function SiteEvaluationScreen() {
           </ScrollView>
           <View style={styles.pad}>
             {items.map((it, i) => (
-              <Pressable key={it.k} onPress={() => { setItem(it); setV(it.v); setRemark(it.remark); }} accessibilityRole="button" style={[styles.item, i < items.length - 1 && styles.divider]}>
+              <Pressable key={it.k} onPress={canChange('sites') ? () => { setItem(it); setV(it.v); setRemark(it.remark); } : undefined} accessibilityRole="button" style={[styles.item, i < items.length - 1 && styles.divider]}>
                 <View style={styles.flex}>
                   <AppText variant="body" numberOfLines={2}>{it.label}</AppText>
                   {it.remark ? <AppText variant="small" color="muted" numberOfLines={1} style={styles.remark}>{it.remark}</AppText> : null}

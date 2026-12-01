@@ -31,7 +31,8 @@ export const signIn = createAsyncThunk('auth/signIn', async ({ login, password, 
 
 /** On app start: renew the access token from the refresh cookie, if there is one. */
 export const restoreSession = createAsyncThunk('auth/restore', async (_, { rejectWithValue }) => {
-  try { const r = await post('/auth/refresh'); return { user: r.data.user, accessToken: r.data.accessToken, mediaToken: r.data.mediaToken }; } catch (e) { return rejectWithValue(e.message); }
+  // a server that cannot be reached must not keep the splash screen up: give up after 10 s and show sign-in
+  try { const r = await Promise.race([post('/auth/refresh'), new Promise((resolve, reject) => setTimeout(() => reject(new Error('No reply from the server')), 10000))]); return { user: r.data.user, accessToken: r.data.accessToken, mediaToken: r.data.mediaToken }; } catch (e) { return rejectWithValue(e.message); }
 });
 
 /** Sign out everywhere this session is known (best effort), then clear local state. */

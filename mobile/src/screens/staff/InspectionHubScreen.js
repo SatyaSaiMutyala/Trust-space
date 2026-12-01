@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, StepBars, Banner, Input, ListRow, Chip, Footer, Button, Skeleton, ErrorState, SectionHeader, BottomSheet } from '../../components';
+import { Screen, AppText, Header, StepBars, Banner, Input, ListRow, Chip, Footer, Button, ErrorState, SectionHeader, BottomSheet, SkeletonScreen } from '../../components';
 import { useInspection } from '../../store/useInspection';
 import { errorMessage, todayISO } from '../../store/api';
 import { STATUS_TONE, STATUS_LABEL, firstTodo } from './inspectionUi';
@@ -34,7 +34,7 @@ export default function InspectionHubScreen() {
     ) : null}>
       {offline || pending ? <Banner lead={offline ? "You're offline." : 'Uploading.'} text={pending ? `${pending} change${pending === 1 ? '' : 's'} saved on this phone${offline ? ' and will upload when you are back online' : ''}.` : 'Changes you make are saved on this phone first.'} style={styles.banner} /> : null}
       <View style={styles.pad}>
-        {isLoading ? <><Header heading="Inspection" /><Skeleton h={60} r={16} style={styles.skel} /><Skeleton h={200} r={20} style={styles.skel} /></>
+        {isLoading ? <><Header heading="Inspection" /><SkeletonScreen kind="detail" rows={2} style={styles.skel} /></>
           : error || !view ? <><Header heading="Inspection" /><ErrorState title="Couldn't open this inspection" body={error || 'Not found'} action="Try again" onAction={refetch} /></> : (
             <>
               <Header heading={view.property?.name || 'Inspection'} sub={view.title} right={<Chip label={STATUS_LABEL[I.status] || I.status} tone={STATUS_TONE[I.status] || 'grey'} size="sm" />} />

@@ -27,7 +27,7 @@ function wire(s) {
     store.dispatch(api.util.invalidateTags(['Threads']));
   });
   s.on('notify', n => refreshFor(n?.tag || ''));
-  s.on('record:changed', r => refreshFor(r?.path === 'messages' ? 'thread' : r?.path === 'invoices' ? 'invoice' : r?.path === 'tickets' ? 'ticket' : r?.path === 'inspections' ? 'insp' : r?.path === 'leases' ? 'dep' : ''));
+  s.on('record:changed', r => refreshFor(r?.path === 'messages' ? 'thread' : r?.path === 'invoices' ? 'invoice' : r?.path === 'tickets' ? 'ticket' : r?.path === 'inspections' ? 'insp' : r?.path === 'leases' ? 'dep' : r?.path === 'sites' ? 'site' : r?.path === 'owners' ? 'owner' : ''));
   s.on('typing', t => { if (t && t.propertyId) store.dispatch(setTyping({ propertyId: t.propertyId, by: t.by, at: Date.now() })); });
 }
 

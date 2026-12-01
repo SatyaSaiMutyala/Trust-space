@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { colors, ms, s, vs, gutter } from '../../theme';
-import { Screen, AppText, Header, FilterChip, RentCell, BottomSheet, Chip, Button, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Header, FilterChip, RentCell, BottomSheet, Chip, Button, ErrorState, SkeletonScreen } from '../../components';
 import { useRentRollQuery, errorMessage, inr, perLabel } from '../../store/api';
 import { useLookup } from '../../store/hooks';
 
@@ -31,7 +31,7 @@ export default function RentRollScreen() {
       <View style={styles.pad}>
         <Header heading="Rent roll" sub={d ? `${perLabel(d.periods[0])} – ${perLabel(d.periods[d.periods.length - 1])}` : ''} />
       </View>
-      {isLoading ? <View style={styles.pad}><Skeleton h={36} r={18} style={styles.skel} /><Skeleton h={300} r={18} style={styles.skel} /></View>
+      {isLoading ? <View style={styles.pad}><SkeletonScreen kind="ledger" rows={9} style={styles.skel} /></View>
         : error ? <ErrorState title="Couldn't load the rent roll" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters} style={styles.filtersWrap}>

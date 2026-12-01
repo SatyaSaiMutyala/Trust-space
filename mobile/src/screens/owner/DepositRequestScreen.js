@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, KeyValueRow, Chip, Footer, Button, Skeleton, ErrorState, EmptyState, ListRow, BottomSheet, Input } from '../../components';
+import { Screen, AppText, Header, KeyValueRow, Chip, Footer, Button, ErrorState, EmptyState, ListRow, BottomSheet, Input, SkeletonScreen } from '../../components';
 import { useDepositRequestsQuery, useDepositAnswerMutation, errorMessage, inr, fmtDate } from '../../store/api';
 
 const TONE = { Proposed: 'amber', Agreed: 'teal', Declined: 'coral', Cancelled: 'grey' };
@@ -36,7 +36,7 @@ export default function DepositRequestScreen() {
         <Button title="Decline" variant="secondary" onPress={() => setDeclineOpen(true)} style={styles.decline} />
       </Footer>
     ) : null}>
-      {isLoading ? <><Header heading="Deposit request" /><Skeleton h={180} r={24} style={styles.card} /></>
+      {isLoading ? <><Header heading="Deposit request" /><SkeletonScreen kind="detail" rows={1} style={styles.card} /></>
         : error ? <><Header heading="Deposit request" /><ErrorState title="Couldn't load the request" body={errorMessage(error)} action="Try again" onAction={refetch} /></>
           : !d ? <><Header heading="Deposit requests" /><EmptyState title="No deposit requests" body="When the tenant proposes to settle a month's rent from your deposit, it appears here for you to agree or decline." /></> : (
             <>

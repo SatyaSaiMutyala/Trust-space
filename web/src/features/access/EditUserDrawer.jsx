@@ -7,6 +7,7 @@ import { useStore, S, APP, closeDrawer } from '../../store/store'
 import { Btn, Banner } from '../../components/ui/Layout'
 import { FormGrid, TextInput, SelectInput } from '../../components/form/Fields'
 import { updateAccount, isStaffRole } from './actions'
+import ModuleAccess from './ModuleAccess'
 
 export default function EditUserDrawer({ d }) {
   useStore()
@@ -14,10 +15,11 @@ export default function EditUserDrawer({ d }) {
   const isAdmin = APP.user?.role === 'admin'; const self = u && u.id === APP.user?.id
   const [roleV, setRoleV] = useState(u?.role || 'owner')
   const [busy, setBusy] = useState(false)
+  const [perms, setPerms] = useState(() => ({ ...(u?.perms || {}) }))
   const [errs, setErrs] = useState({})
   if (!u) return <DrawerLayout title="Edit account">Not found.</DrawerLayout>
   const canEdit = isAdmin || !isStaffRole(u.role)
-  const onSubmit = async e => { e.preventDefault(); if (busy) return; setBusy(true); setErrs({}); try { await updateAccount(u, new FormData(e.currentTarget), err => setErrs(err.errors || {})) } finally { setBusy(false) } }
+  const onSubmit = async e => { e.preventDefault(); if (busy) return; setBusy(true); setErrs({}); try { await updateAccount(u, new FormData(e.currentTarget), err => setErrs(err.errors || {}), isAdmin && roleV === 'staff' ? perms : undefined) } finally { setBusy(false) } }
   const clearErr = e => { const n = e.target.name; if (n && errs[n]) setErrs(x => ({ ...x, [n]: undefined })) }
   const fe = (name, hint) => ({ hint, error: errs[name] })
   const roles = [
@@ -41,6 +43,8 @@ export default function EditUserDrawer({ d }) {
           <TextInput name="password" type="password" label="New password (optional)" autoComplete="new-password" disabled={!canEdit} {...fe('password', 'Leave blank to keep the current password. At least 8 characters with a letter and a number.')} />
         </FormGrid>
       </form>
+      {roleV === 'staff' ? <ModuleAccess perms={perms} onChange={setPerms} disabled={!isAdmin} />
+        : roleV === 'admin' ? <Banner tone="info">Administrators always have full access to every module.</Banner> : null}
     </DrawerLayout>
   )
 }

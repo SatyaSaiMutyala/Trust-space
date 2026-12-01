@@ -6,7 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import Svg, { Path } from 'react-native-svg';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, StepBars, StackedBar, SectionHeader, Chip, Footer, Button, Icon, Avatar, Card, Checkbox, Input, SignaturePad, BottomSheet, Skeleton, ErrorState, ConfirmDialog } from '../../components';
+import { Screen, AppText, Header, StepBars, StackedBar, SectionHeader, Chip, Footer, Button, Icon, Avatar, Card, Checkbox, Input, SignaturePad, BottomSheet, ErrorState, ConfirmDialog, SkeletonScreen } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { useInspection } from '../../store/useInspection';
 import { errorMessage, inr } from '../../store/api';
@@ -54,13 +54,13 @@ export default function SignOffScreen() {
     : signed ? null
       : owner ? (awaiting ? <Footer><Button title="Raise dispute" variant="danger" full onPress={() => setDisputeOpen(true)} /><Button title="Sign" variant="primary" full onPress={signOwner} loading={acting} disabled={!I.ownerVideo} /></Footer> : null)
         : awaiting ? <Footer hint={I.ownerVideo ? 'The owner signs here with their finger, or in their own app.' : 'Record the owner’s confirmation video first (Videos).'} hintColor={I.ownerVideo ? 'muted' : 'amberInk'}><Button title="Reopen" variant="secondary" onPress={() => setConfirm({ title: 'Reopen for correction?', text: 'The owner can no longer sign until you send it again.', label: 'Reopen', run: () => run('reopen') })} /><Button title="Sign as owner" variant="primary" full onPress={signOwner} loading={acting} disabled={!I.ownerVideo} /></Footer>
-          : <Footer hint={err || (pending ? `${pending} change${pending === 1 ? '' : 's'} still uploading from this phone` : offline ? 'Signing off needs a connection.' : view.problems.length ? `${view.problems.length} to complete: ${view.problems[0][1]}` : 'Everything is recorded.')} hintColor={err ? 'coralInk' : view.problems.length || pending || offline ? 'amberInk' : 'tealInk'} hintWeight="semibold">
+          : !view?.canEdit ? null : <Footer hint={err || (pending ? `${pending} change${pending === 1 ? '' : 's'} still uploading from this phone` : offline ? 'Signing off needs a connection.' : view.problems.length ? `${view.problems.length} to complete: ${view.problems[0][1]}` : 'Everything is recorded.')} hintColor={err ? 'coralInk' : view.problems.length || pending || offline ? 'amberInk' : 'tealInk'} hintWeight="semibold">
               <Button title="Sign & send to owner" variant="primary" full onPress={() => setConfirm({ title: 'Sign and send to the owner?', text: 'You sign for the facilities side. The owner then signs in their app, or on this phone while you are together.', label: 'Sign & send', run: () => run('submit') })} disabled={!canSend} loading={acting} />
             </Footer>;
   return (
     <Screen footer={footer}>
       <Header heading="Sign off together" sub={view ? `${view.property?.name || ''} ${kindLabel(I.kind)}` : ''} />
-      {isLoading ? <Skeleton h={220} r={22} style={styles.summary} /> : error || !view ? <ErrorState title="Couldn't open this inspection" body={error || 'Not found'} action="Try again" onAction={refetch} /> : (
+      {isLoading ? <SkeletonScreen kind="detail" rows={2} style={styles.summary} /> : error || !view ? <ErrorState title="Couldn't open this inspection" body={error || 'Not found'} action="Try again" onAction={refetch} /> : (
         <>
           <StepBars steps={view.steps} />
           {I.status === 'Disputed' ? <View style={styles.dispute}><AppText variant="smallSemi" color="coralInk">Owner disputed: </AppText><AppText variant="small" color="coralInk">{I.dispute}</AppText></View> : null}

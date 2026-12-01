@@ -3,7 +3,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { vs } from '../../theme';
-import { Screen, AppText, ListRow, Chip, Button, Skeleton, ErrorState, EmptyState } from '../../components';
+import { Screen, AppText, ListRow, Chip, Button, ErrorState, EmptyState, SkeletonScreen } from '../../components';
 import { useList, useLookup } from '../../store/hooks';
 import { errorMessage, PRI_LABEL } from '../../store/api';
 
@@ -18,8 +18,8 @@ export default function OwnerRepairsScreen() {
     <Screen tabs>
       <AppText variant="display" style={styles.title}>Repairs</AppText>
       <Button title="Report an issue" variant="primary" icon="plus" onPress={() => nav.navigate('RaiseTicket')} style={styles.btn} />
-      {isLoading ? <Skeleton h={160} r={18} /> : error ? <ErrorState title="Couldn't load repairs" body={errorMessage(error)} action="Try again" onAction={refetch} /> : !items.length ? <EmptyState title="No repairs" body="Nothing has been raised on your premises." /> : items.map((t, i) => (
-        <ListRow key={t.id} title={t.title} sub={`${t.no} · ${props.name(t.propertyId)} · ${PRI_LABEL[t.priority] || t.priority}`} right={<Chip label={LABEL[t.status] || t.status} tone={TONE[t.status] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate('TicketDetail', { id: t.id })} divider={i < items.length - 1} />
+      {isLoading ? <SkeletonScreen kind="list" rows={6} /> : error ? <ErrorState title="Couldn't load repairs" body={errorMessage(error)} action="Try again" onAction={refetch} /> : !items.length ? <EmptyState title="No repairs" body="Nothing has been raised on your premises." /> : items.map((t, i) => (
+        <ListRow key={t.id} title={t.title} sub={`${t.no}${t.category ? ` · ${t.category}` : ''} · ${props.name(t.propertyId)} · ${PRI_LABEL[t.priority] || t.priority}`} right={<Chip label={LABEL[t.status] || t.status} tone={TONE[t.status] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate('TicketDetail', { id: t.id })} divider={i < items.length - 1} />
       ))}
     </Screen>
   );

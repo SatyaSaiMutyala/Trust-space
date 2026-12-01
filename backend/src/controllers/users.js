@@ -23,6 +23,7 @@ import { templates } from '../services/mailTemplates.js'
 import { notify } from '../services/notify.js'
 import { removeUserTokens } from '../services/push.js'
 import { env } from '../config/env.js'
+import { cleanPerms } from '../auth/modules.js'
 
 const CFG = {
   singular: 'account', plural: 'accounts', search: ['name', 'email', 'phone'],
@@ -39,6 +40,7 @@ function clean(body) {
   const b = body || {}
   const out = {}
   for (const k of ['name', 'email', 'phone', 'role', 'ownerId', 'partnerId', 'status']) if (b[k] !== undefined) out[k] = typeof b[k] === 'string' ? b[k].trim() : b[k]
+  if (b.perms !== undefined) out.perms = cleanPerms(b.perms)
   if (out.email !== undefined) out.email = out.email ? out.email.toLowerCase() : undefined
   return out
 }
@@ -93,6 +95,7 @@ export const usersController = {
     rec.status = rec.status || 'active'
     if (rec.role !== 'owner') delete rec.ownerId
     if (rec.role !== 'franchisee') delete rec.partnerId
+    if (rec.role !== 'staff') delete rec.perms
     guard(req.user, rec.role)
     await validate(rec)
     let password = req.body?.password; let generated = false
@@ -113,12 +116,15 @@ export const usersController = {
     if (password) { const p = passwordProblem(password); if (p) throw badRequest(p, { password: p }) }
     if (!Object.keys(changes).length && !password) throw badRequest('Nothing to update — send the account fields to change.')
     guard(req.user, u.role, changes.role)
+    if (changes.perms && req.user.role !== 'admin') throw new ApiError(403, 'Only administrators can change module access.', { code: 'forbidden' })
     if (u._id === req.user._id && (changes.role && changes.role !== u.role || changes.status === 'disabled')) throw badRequest('You cannot change your own role or disable your own account.')
     const rec = { ...u, ...changes }
     if (rec.role !== 'owner') rec.ownerId = undefined
     if (rec.role !== 'franchisee') rec.partnerId = undefined
     await validate(rec, u._id)
     const set = { name: rec.name, email: rec.email, phone: rec.phone, phoneDigits: digitsOf(rec.phone) || undefined, role: rec.role, ownerId: rec.ownerId, partnerId: rec.partnerId, status: rec.status, updatedAt: new Date(), ...(password ? { passwordHash: await hashPassword(password), passwordChangedAt: new Date(), failedLogins: 0 } : {}) }
+    if (changes.perms !== undefined) set.perms = rec.role === 'staff' ? changes.perms : undefined
+    if (rec.role !== 'staff' && u.perms) set.perms = undefined
     const unset = Object.fromEntries(Object.entries(set).filter(([, v]) => v === undefined || v === '').map(([k]) => [k, 1]))
     for (const k of Object.keys(unset)) delete set[k]
     await User.updateOne({ _id: u._id }, { $set: set, ...(Object.keys(unset).length ? { $unset: unset } : {}) })

@@ -2,10 +2,11 @@
 import { S, UI, role, frFull, inScope, unread, frScope } from './store'
 import { NAV_TDPL, NAV_OWNER, NAV_FR, NAV_FR_FULL } from '../domain/constants'
 import { siteStage } from '../domain/site'
+import { canSee } from './access'
 
 export function navItems() {
   const r = role()
-  return r.kind === 'owner' ? NAV_OWNER : r.kind === 'franchisee' ? (frFull(r) ? NAV_FR_FULL : NAV_FR) : NAV_TDPL
+  return r.kind === 'owner' ? NAV_OWNER : r.kind === 'franchisee' ? (frFull(r) ? NAV_FR_FULL : NAV_FR) : NAV_TDPL.filter(([k]) => canSee(k))
 }
 /** Send the user to the first allowed page if the current one is not in their menu. */
 export function normalizeRoute() {

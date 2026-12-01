@@ -1,12 +1,13 @@
 /* List screens reached from "More": Properties, Site scouting, Leases, Exits, Owners, Rent & invoices, Deposits.
    All read the server lists (search, paging) and share one layout: header, search box, rows with a status chip. */
 import React from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { colors, ms, s, vs, fonts } from '../../theme';
-import { Screen, AppText, Header, Icon, ListRow, Chip, Avatar, Arch, Tile, Button, Skeleton, ErrorState, EmptyState } from '../../components';
+import { s, vs } from '../../theme';
+import { Screen, AppText, Header, ListRow, Chip, Avatar, Arch, Tile, Button, SearchBar, ErrorState, EmptyState, SkeletonScreen } from '../../components';
 import { useList, useLookup } from '../../store/hooks';
 import { useDepositsQuery, errorMessage, inr, perLabel, fmtDate, leaseState, invState, todayISO } from '../../store/api';
+import { useAccess } from '../../store/access';
 
 /** Shared list page: search → server, "Load more" paging, loading / error / empty states. */
 function ListPage({ title, eyebrow, placeholder, list, renderRow, action, onAdd, addTitle }) {
@@ -15,11 +16,8 @@ function ListPage({ title, eyebrow, placeholder, list, renderRow, action, onAdd,
   return (
     <Screen>
       <Header heading={title} sub={eyebrow || (total ? `${total} found` : '')} right={action} />
-      <View style={styles.search}>
-        <Icon name="search" size={20} color={colors.muted} />
-        <TextInput value={search} onChangeText={setSearch} placeholder={placeholder} placeholderTextColor={colors.muted} style={styles.searchInput} returnKeyType="search" clearButtonMode="while-editing" />
-      </View>
-      {isLoading ? [0, 1, 2, 3].map(i => <View key={i} style={styles.skel}><Skeleton circle size={44} /><View style={styles.flex}><Skeleton w="60%" h={14} /><Skeleton w="40%" h={12} style={styles.skelGap} /></View></View>)
+      <SearchBar value={search} onChangeText={setSearch} placeholder={placeholder} style={styles.search} />
+      {isLoading ? <SkeletonScreen kind="list" />
         : error ? <ErrorState title={`Couldn't load ${title.toLowerCase()}`} body={errorMessage(error)} action="Try again" onAction={refetch} />
           : !items.length ? <EmptyState title={search ? `Nothing matches “${search}”` : `No ${title.toLowerCase()} yet`} body={search ? 'Try another name or code.' : onAdd ? 'Add the first one.' : undefined} action={onAdd && !search ? addTitle : undefined} onAction={onAdd} />
             : items.map((it, i) => renderRow(it, i, nav, i < items.length - 1))}
@@ -42,9 +40,10 @@ export function PropertiesScreen() {
 }
 
 export function SiteScoutingScreen() {
+  const { canChange } = useAccess();
   const list = useList('sites', {}, { sort: 'createdAt', order: 'desc' });
   return (
-    <ListPage title="Site scouting" placeholder="Search sites" list={list} action={<AddButton to="AddSite" title="Add site" />} onAdd={undefined}
+    <ListPage title="Site scouting" placeholder="Search sites" list={list} action={canChange('sites') ? <AddButton to="AddSite" title="Add site" /> : null} onAdd={undefined}
       renderRow={(x, i, nav, div) => <ListRow key={x.id} left={<Arch photo width={56} height={62} bottomRadius={12} />} title={x.name} sub={`${[x.locality, x.city].filter(Boolean).join(', ')}${x.purpose ? ` · ${x.purpose}` : ''}${x.quotedRent ? ` · ${inr(x.quotedRent)}` : ''}`} right={<Chip label={x.stage} tone={STAGE_TONE[x.stage] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate('SiteEvaluation', { id: x.id })} divider={div} />} />
   );
 }
@@ -78,11 +77,12 @@ export function OwnersScreen() {
 }
 
 export function InvoicesScreen() {
+  const { canChange } = useAccess();
   const list = useList('invoices', {}, { sort: 'date', order: 'desc' });
   const owners = useLookup('owners'); const props = useLookup('properties');
   const today = todayISO();
   return (
-    <ListPage title="Rent & invoices" placeholder="Search number, month or type" list={list} action={<AddButton to="ToApprove" title="Approve" />}
+    <ListPage title="Rent & invoices" placeholder="Search number, month or type" list={list} action={canChange('invoices') ? <AddButton to="ToApprove" title="Approve" /> : null}
       renderRow={(x, i, nav, div) => { const st = invState(x, today); return <ListRow key={x.id} title={owners.name(x.ownerId) || x.number} sub={`${props.name(x.propertyId)} · ${perLabel(x.period)} ${x.voucher ? 'rent payment' : x.type.toLowerCase()} · ${x.number}`} right={<><AppText variant="monoMd">{inr(x.net)}</AppText><Chip label={st === 'Verified' ? 'To approve' : st} tone={st === 'Paid' ? 'teal' : st === 'Overdue' || st === 'Rejected' ? 'coral' : st === 'Verified' ? 'amber' : 'blue'} size="sm" /></>} onPress={() => nav.navigate(st === 'Verified' ? 'ToApprove' : 'ToApprove', { id: x.id })} divider={div} />; }} />
   );
 }
@@ -95,7 +95,7 @@ export function DepositsScreen() {
   return (
     <Screen>
       <Header heading="Deposits" sub={d ? `${d.leases.length} lease${d.leases.length === 1 ? '' : 's'}` : ''} />
-      {isLoading ? <Skeleton h={88} r={18} style={styles.tileSkel} /> : error ? <ErrorState title="Couldn't load deposits" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
+      {isLoading ? <SkeletonScreen kind="ledger" rows={5} style={styles.tileSkel} /> : error ? <ErrorState title="Couldn't load deposits" body={errorMessage(error)} action="Try again" onAction={refetch} /> : (
         <>
           <View style={styles.tiles}>
             <Tile tone="mist" label="Held" value={inr(d.held)} compact />
@@ -111,11 +111,7 @@ export function DepositsScreen() {
 }
 
 const styles = StyleSheet.create({
-  search: { flexDirection: 'row', alignItems: 'center', gap: s(12), backgroundColor: colors.sunk, borderRadius: ms(16), height: vs(46), paddingHorizontal: s(16), marginTop: vs(12), marginBottom: vs(6) },
-  searchInput: { flex: 1, fontFamily: fonts.body, fontSize: ms(15), color: colors.ink, paddingVertical: 0 },
-  skel: { flexDirection: 'row', gap: s(14), alignItems: 'center', paddingVertical: vs(14) },
-  skelGap: { marginTop: vs(8) },
-  flex: { flex: 1 },
+  search: { marginTop: vs(12), marginBottom: vs(6) },
   more: { marginTop: vs(16), alignSelf: 'center' },
   tiles: { flexDirection: 'row', gap: s(12), marginTop: vs(16), marginBottom: vs(8) },
   tileSkel: { marginTop: vs(16) },

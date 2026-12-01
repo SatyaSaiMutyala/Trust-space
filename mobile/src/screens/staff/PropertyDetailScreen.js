@@ -5,9 +5,10 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, ms, s, vs, gutter } from '../../theme';
-import { Screen, AppText, Arch, IconButton, Chip, Tile, Avatar, ListRow, Footer, Button, KeyValueRow, SectionHeader, EmptyState, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Arch, IconButton, Chip, Tile, Avatar, ListRow, Footer, Button, KeyValueRow, SectionHeader, EmptyState, Skeleton, ErrorState, SkeletonRows, SkeletonScreen } from '../../components';
 import { useOneQuery, useListQuery, useScheduleQuery, useRentStatusQuery, useLedgerQuery, useStartInspectionMutation, errorMessage, inr, perLabel, fmtDate, leaseState, todayISO } from '../../store/api';
 import { useLookup } from '../../store/hooks';
+import { useAccess } from '../../store/access';
 
 const TABS = ['Summary', 'Lease', 'Ledgers', 'Repairs', 'Inspections', 'Contracts'];
 const PSTAT_TONE = { Active: 'teal', 'Under fit-out': 'blue', Pipeline: 'grey', 'Notice served': 'amber', Vacated: 'coral' };
@@ -33,6 +34,7 @@ function Tabs({ value, onChange }) {
 }
 
 export default function PropertyDetailScreen() {
+  const { canChange } = useAccess();
   const nav = useNavigation();
   const route = useRoute();
   const insets = useSafeAreaInsets();
@@ -70,8 +72,8 @@ export default function PropertyDetailScreen() {
   return (
     <Screen padded={false} edges={['left', 'right']} footer={(
       <Footer>
-        <Button title="Raise ticket" variant="secondary" full onPress={() => nav.navigate('RaiseTicket', { propertyId: id })} />
-        <Button title="Start inspection" variant="primary" full onPress={startInspection} loading={startState.isLoading} disabled={!L || L.status === 'Draft'} />
+        {canChange('tickets') ? <Button title="Raise ticket" variant="secondary" full onPress={() => nav.navigate('RaiseTicket', { propertyId: id })} /> : null}
+        {canChange('inspections') ? <Button title="Start inspection" variant="primary" full onPress={startInspection} loading={startState.isLoading} disabled={!L || L.status === 'Draft'} /> : null}
       </Footer>
     )}>
       <View style={styles.photoWrap}>
@@ -112,7 +114,7 @@ export default function PropertyDetailScreen() {
                   </View>
                 )
               ) : tab === 'Ledgers' ? (
-                ledger.isLoading ? <Skeleton h={200} r={18} style={styles.skel} /> : ledger.error ? <ErrorState title="Couldn't load the ledger" body={errorMessage(ledger.error)} action="Try again" onAction={ledger.refetch} /> : (
+                ledger.isLoading ? <SkeletonScreen kind="ledger" rows={4} style={styles.skel} /> : ledger.error ? <ErrorState title="Couldn't load the ledger" body={errorMessage(ledger.error)} action="Try again" onAction={ledger.refetch} /> : (
                   <View style={styles.section}>
                     <View style={styles.tiles}><Tile tone="mist" label={`Paid FY ${fyOf(today)}`} value={inr(paidFY)} valueVariant="monoMd" compact /><Tile tone={ledger.data.data.totals.closing > 0 ? 'amber' : 'grey'} label="Balance payable" value={inr(ledger.data.data.totals.closing)} valueVariant="monoMd" compact /></View>
                     {ledger.data.data.rows.slice().reverse().slice(0, 30).map((r, i, arr) => <ListRow key={i} title={r.part} sub={`${fmtDate(r.d)}${r.sub ? ` · ${r.sub}` : ''}`} right={<AppText variant="monoMd" color={r.dr ? 'ink' : 'tealInk'}>{r.dr ? inr(r.dr) : `– ${inr(r.cr)}`}</AppText>} divider={i < arr.length - 1} />)}
@@ -121,11 +123,11 @@ export default function PropertyDetailScreen() {
                 )
               ) : tab === 'Repairs' ? (
                 <View style={styles.section}>
-                  {(tickets.data?.data || []).length ? tickets.data.data.map((t, i, arr) => <ListRow key={t.id} title={t.title} sub={`${t.no} · ${t.status}${t.assignee ? ` · ${t.assignee}` : ''}`} right={<Chip label={t.priority} tone={PRI_TONE[t.priority] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate('TicketDetail', { id: t.id })} divider={i < arr.length - 1} />) : <EmptyState title="No repairs" body="Nothing has been raised for this property." action="Raise ticket" onAction={() => nav.navigate('RaiseTicket', { propertyId: id })} />}
+                  {tickets.isLoading ? <SkeletonRows rows={3} style={styles.skel} /> : (tickets.data?.data || []).length ? tickets.data.data.map((t, i, arr) => <ListRow key={t.id} title={t.title} sub={`${t.no} · ${t.status}${t.assignee ? ` · ${t.assignee}` : ''}`} right={<Chip label={t.priority} tone={PRI_TONE[t.priority] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate('TicketDetail', { id: t.id })} divider={i < arr.length - 1} />) : <EmptyState title="No repairs" body="Nothing has been raised for this property." action="Raise ticket" onAction={() => nav.navigate('RaiseTicket', { propertyId: id })} />}
                 </View>
               ) : tab === 'Inspections' ? (
                 <View style={styles.section}>
-                  {inspections.isLoading ? <Skeleton h={80} r={18} style={styles.skel} /> : (inspections.data?.data || []).length ? inspections.data.data.map((r, i, arr) => <ListRow key={r.id} title={`${r.kind === 'Move-in' ? 'Take-over' : 'Handover'} inspection`} sub={`${fmtDate(r.date)}${r.inspector ? ` · ${r.inspector}` : ''}`} right={<Chip label={INSP_LABEL[r.status] || r.status} tone={INSP_TONE[r.status] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate(r.status === 'Signed' || r.status === 'Awaiting owner sign-off' ? 'SignOff' : 'InspectionHub', { id: r.id })} divider={i < arr.length - 1} />) : <EmptyState title="No inspections yet" body={L && L.status !== 'Draft' ? 'Start the take-over inspection when you receive the keys.' : 'Inspections are recorded against a signed lease.'} action={L && L.status !== 'Draft' ? 'Start inspection' : undefined} onAction={startInspection} />}
+                  {inspections.isLoading ? <SkeletonRows rows={2} style={styles.skel} /> : (inspections.data?.data || []).length ? inspections.data.data.map((r, i, arr) => <ListRow key={r.id} title={`${r.kind === 'Move-in' ? 'Take-over' : 'Handover'} inspection`} sub={`${fmtDate(r.date)}${r.inspector ? ` · ${r.inspector}` : ''}`} right={<Chip label={INSP_LABEL[r.status] || r.status} tone={INSP_TONE[r.status] || 'grey'} size="sm" />} chevron onPress={() => nav.navigate(r.status === 'Signed' || r.status === 'Awaiting owner sign-off' ? 'SignOff' : 'InspectionHub', { id: r.id })} divider={i < arr.length - 1} />) : <EmptyState title="No inspections yet" body={L && L.status !== 'Draft' ? 'Start the take-over inspection when you receive the keys.' : 'Inspections are recorded against a signed lease.'} action={L && L.status !== 'Draft' ? 'Start inspection' : undefined} onAction={startInspection} />}
                   {inspErr ? <AppText variant="small" color="coralInk" style={styles.skel}>{inspErr}</AppText> : null}
                 </View>
               ) : (

@@ -13,7 +13,9 @@ const PAGE = 100
 async function fetchAll(resource) {
   const rows = []
   for (let page = 1; page < 1000; page++) {
-    const res = await callApi('list', { resource, params: { page, limit: PAGE } })
+    let res
+    try { res = await callApi('list', { resource, params: { page, limit: PAGE } }) }
+    catch (e) { if (e.status === 403) return [] ; throw e } // a module this person has no access to: just empty
     rows.push(...res.data)
     if (!res.pagination?.hasNext) break
   }

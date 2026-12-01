@@ -5,7 +5,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Header, Banner, ProgressBar, Card, Chip, Arch, Footer, Button, Skeleton, ErrorState } from '../../components';
+import { Screen, AppText, Header, Banner, ProgressBar, Card, Chip, Arch, Footer, Button, ErrorState, SkeletonScreen } from '../../components';
 import { useAppSelector } from '../../store/hooks';
 import { useInspection } from '../../store/useInspection';
 import { COND_TONE, RESP_LABEL, photoUri, itemDone, kindLabel } from './inspectionUi';
@@ -28,7 +28,7 @@ export default function InspectionAreaScreen() {
     ) : null}>
       {offline || pending ? <Banner lead={offline ? "You're offline." : 'Uploading.'} text={`${pending || 'No'} change${pending === 1 ? '' : 's'} saved on this phone${offline ? ' and will upload when you are back online' : ''}.`} style={styles.banner} /> : null}
       <View style={styles.pad}>
-        {isLoading ? <><Header heading="Checklist" /><Skeleton h={120} r={20} style={styles.item} /></>
+        {isLoading ? <><Header heading="Checklist" /><SkeletonScreen kind="form" rows={4} style={styles.item} /></>
           : error || !view ? <><Header heading="Checklist" /><ErrorState title="Couldn't open this section" body={error || 'Not found'} action="Try again" onAction={refetch} /></> : (
             <>
               <Header heading={sec.s} sub={`${view.property?.name || ''} ${kindLabel(I.kind)}`} />

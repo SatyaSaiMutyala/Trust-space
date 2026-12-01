@@ -54,6 +54,7 @@ const ICONS = {
   mic: [{ rect: [9, 2, 6, 12, 3] }, P('M5 10a7 7 0 0 0 14 0M12 19v3')],
   'map': [P('m1 6 7-3 8 3 7-3v15l-7 3-8-3-7 3z'), P('M8 3v15M16 6v15')],
   dot: [{ circle: [12, 12, 4, true] }],
+  sliders: [P('M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0'), { circle: [16, 6, 2] }, { circle: [8, 12, 2] }, { circle: [18, 18, 2] }],
 };
 
 export default function Icon({ name, size = 24, color = colors.ink, strokeWidth = 1.8, style }) {

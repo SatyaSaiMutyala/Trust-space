@@ -122,7 +122,10 @@ reduxStore.subscribe(syncFromRedux)
 
 /* ---------- drawer / overlays ---------- */
 let drawerSeq = 0
-export function openDrawer(d) { APP.drawer = Object.assign(d, { _seq: ++drawerSeq }); emit() }
+export function openDrawer(d) { if (!drawerGate(d)) return; APP.drawer = Object.assign(d, { _seq: ++drawerSeq }); emit() }
+/** Set by store/access.js: refuses edit drawers on view-only modules (kept as a hook to avoid an import cycle). */
+let drawerGate = () => true
+export const setDrawerGate = fn => { drawerGate = fn }
 export function closeDrawer() { APP.drawer = null; emit() }
 /** Re-render the open drawer (React re-renders on emit; kept for parity with the prototype's drawDrawer). */
 export const drawDrawer = () => emit()

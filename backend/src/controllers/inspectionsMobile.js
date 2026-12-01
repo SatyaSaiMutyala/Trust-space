@@ -19,6 +19,7 @@ import { scopeFilter, matches } from '../auth/scope.js'
 import { newId } from '../utils/ids.js'
 import { todayIST } from './reportContext.js'
 import { notify } from '../services/notify.js'
+import { levelOf } from '../auth/modules.js'
 import { inspectionItems, inspProblems, inspSummary, inspProgress, inspSteps, inspLocked, INSP_SECTIONS, IN_KIND, CONDS, BADC, FIX_SEC, RESP, leaseState, fmtD } from '../../../shared/calc/index.js'
 
 const OPEN = ['Not started', 'In progress', 'Disputed']
@@ -66,7 +67,7 @@ async function view(I, user) {
     lease: L ? { id: L._id, ref: L.ref, start: L.start, end: L.end, deposit: L.deposit, exit: L.exit ? { stage: L.exit.stage, noticeDate: L.exit.noticeDate, effective: L.exit.effective } : null } : null,
     ownerName: O?.name || I.ownerRep || '',
     title: IN_KIND[I.kind], sections, progress: inspProgress(I), steps: inspSteps(I), problems, summary: inspSummary(I),
-    locked: inspLocked(I), canEdit: staffLike(user) && !inspLocked(I), isOwner: owner,
+    locked: inspLocked(I), canEdit: staffLike(user) && !inspLocked(I) && levelOf(user, 'inspections') === 'full', isOwner: owner,
     canSubmit: staffLike(user) && OPEN.includes(I.status) && !problems.length,
     canOwnerVideo: I.status === 'Awaiting owner sign-off',
     canSign: I.status === 'Awaiting owner sign-off' && !!I.ownerVideo,

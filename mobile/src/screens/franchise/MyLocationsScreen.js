@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useAppSelector } from '../../store/hooks';
 import { colors, ms, s, vs } from '../../theme';
-import { Screen, AppText, Button, Arch, Chip, ProgressSegments, Icon, Skeleton, ErrorState, EmptyState } from '../../components';
+import { Screen, AppText, Button, Arch, Chip, ProgressSegments, Icon, ErrorState, EmptyState, SkeletonScreen } from '../../components';
 import { useList } from '../../store/hooks';
 import { errorMessage, inr, fmtDate, fileUrl } from '../../store/api';
 
@@ -21,7 +21,7 @@ export default function MyLocationsScreen() {
       <AppText variant="body" color="muted" style={styles.eyebrow}>{user?.name}</AppText>
       <AppText variant="display">My locations</AppText>
       <Button title="Add a location" variant="primary" icon="plus" onPress={() => nav.navigate('AddSite')} style={styles.add} />
-      {isLoading ? <Skeleton h={200} r={18} /> : error ? <ErrorState title="Couldn't load your locations" body={errorMessage(error)} action="Try again" onAction={refetch} /> : !items.length ? <EmptyState title="No locations yet" body="Add a place you have found and the facilities team will assess it." action="Add a location" onAction={() => nav.navigate('AddSite')} /> : items.map((l, i) => {
+      {isLoading ? <SkeletonScreen kind="list" rows={6} /> : error ? <ErrorState title="Couldn't load your locations" body={errorMessage(error)} action="Try again" onAction={refetch} /> : !items.length ? <EmptyState title="No locations yet" body="Add a place you have found and the facilities team will assess it." action="Add a location" onAction={() => nav.navigate('AddSite')} /> : items.map((l, i) => {
         const [label, tone] = CHIP(l.stage); const ix = STAGES.indexOf(l.stage); const draft = l.stage === 'Scouted';
         const photo = l.frontPhoto || (l.photos || [])[0];
         const rejected = (l.log || []).slice().reverse().find(x => /^Rejected/.test(x.text || ''));
