@@ -24,6 +24,15 @@ export const env = {
     /** Status a generated invoice starts in: Verified (ready to approve) or Submitted (staff verify first). */
     autoStatus: ['Submitted', 'Verified'].includes(process.env.INVOICE_AUTO_STATUS) ? process.env.INVOICE_AUTO_STATUS : 'Verified',
   },
+  /** Ledger Trace (payments): rent invoices are sent there as they are generated; its status comes back (services/ledgertrace.js). */
+  ledgertrace: {
+    url: process.env.LEDGERTRACE_URL || '', // e.g. https://ledgertrace.mytrustlab.co.in — blank = not connected
+    apiKey: process.env.LEDGERTRACE_API_KEY || '', // Ledger Trace's TRUSPACE_API_KEY
+    statusKey: process.env.LEDGERTRACE_STATUS_KEY || '', // what Ledger Trace sends with each status (its TRUSPACE_STATUS_KEY)
+    timeoutMs: (Number(process.env.LEDGERTRACE_TIMEOUT) || 20) * 1000,
+    /** First rent month sent (YYYY-MM). Earlier months were handled in Ledger Trace by hand and are never sent, so nothing is entered twice. Blank = from the current month. */
+    from: /^\d{4}-\d{2}$/.test(process.env.LEDGERTRACE_FROM || '') ? process.env.LEDGERTRACE_FROM : '',
+  },
   /** Outgoing mail over SMTP; with no host, mails are logged instead of sent (development, tests). */
   mail: {
     host: process.env.NODE_ENV === 'test' ? '' : (process.env.MAIL_HOST || ''),

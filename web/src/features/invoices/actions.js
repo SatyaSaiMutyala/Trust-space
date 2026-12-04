@@ -1,5 +1,7 @@
 /* Invoice actions and form submissions (prototype ACT.invStep / invReject / dlInvoice / exportCsv, SUBMIT.invoice / reject / pay). */
 import { S, prop, owner, save, actor, isOwner, role, inScope, openDrawer, toast } from '../../store/store'
+import { callApi } from '../../app/store'
+import { refreshPortfolio } from '../../app/bootstrap'
 import { settleWithDeposit } from '../../store/actions'
 import { nowISO, by, inr, num, perLabel, addDays, TODAY } from '../../domain/utils'
 import { leaseOf, calc, schedRow, statementCsv, adjFor } from '../../domain/lease'
@@ -60,4 +62,10 @@ export async function submitInvoice(fd, { gst, dup, id }) {
   const saved = await save('invoices', inv)
   if (type === 'Rent' && adjFor(L, period, oid)) await settleWithDeposit(L)
   openDrawer({ kind: 'invoiceView', id: saved.id })
+}
+
+/** Send (or send again) one rent invoice to Ledger Trace, where it is approved and paid. */
+export async function sendToLedgerTrace(id) {
+  try { const r = await callApi('ledgertraceSend', id); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
+  await refreshPortfolio({ force: true })
 }

@@ -1,0 +1,134 @@
+/*
+ * Rent invoices → Ledger Trace (the payments app), and its status back.
+ *
+ * SEND      POST {LEDGERTRACE_URL}/api/truspace/rent-invoice/      X-Api-Key: LEDGERTRACE_API_KEY
+ *   Each rent invoice is sent once, as it is generated on the 1st. Ledger Trace registers it as a contract document
+ *   under the owner and runs it through its approval and payment workflow. The TruSpace invoice id is the key there,
+ *   so sending again never makes a second document. A send that fails is kept on the invoice (lt.error) and someone
+ *   presses "Send again" on the web — nothing here retries on a timer.
+ *
+ * STATUS    POST /api/ledgertrace/status (from Ledger Trace)       X-API-Key: LEDGERTRACE_STATUS_KEY
+ *   Ledger Trace reports each stage change: Submitted (AP verifying), Verified (CMD approval), Approved (payment
+ *   queue), Paid (with paid on, UTR, amount). The invoice follows: its status, the payment details, the activity log,
+ *   and the owner's notification. Once an invoice is in Ledger Trace, approval and payment happen only there.
+ *
+ * Electricity, water and maintenance are not sent yet (rent only).
+ */
+import crypto from 'node:crypto'
+import { env } from '../config/env.js'
+import { models } from '../models/index.js'
+import { notify } from './notify.js'
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const perLabel = p => (p ? `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}` : '')
+const SYSTEM = { _id: 'ledgertrace', name: 'Ledger Trace', role: 'system' }
+const ORDER = { Submitted: 1, Verified: 2, Approved: 3, Paid: 4 }
+
+export const ledgerTraceOn = () => !!(env.ledgertrace.url && env.ledgertrace.apiKey)
+const todayIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
+/** The first rent month that goes to Ledger Trace: LEDGERTRACE_FROM, or the current month when it is not set. */
+export const ledgerTraceFrom = () => env.ledgertrace.from || todayIST().slice(0, 7)
+
+/** May this invoice go to Ledger Trace? Returns the reason it may not, or ''. */
+export function cannotSend(inv) {
+  if (!inv) return 'Invoice not found.'
+  if (inv.type !== 'Rent') return 'Only rent invoices go to Ledger Trace for now.'
+  if (inv.lt?.ref) return `Already in Ledger Trace as ${inv.lt.ref}.`
+  if (inv.status === 'Paid') return 'This invoice is already paid.'
+  if (inv.status === 'Rejected') return 'A rejected invoice is not sent.'
+  if (inv.period < ledgerTraceFrom()) return `Rent before ${perLabel(ledgerTraceFrom())} is not sent: earlier months are handled in Ledger Trace by hand, so sending would enter it twice.`
+  return ''
+}
+
+async function payloadOf(inv) {
+  const [O, P, L] = await Promise.all([
+    models.owners.findById(inv.ownerId).lean(), models.properties.findById(inv.propertyId).lean(), inv.leaseId ? models.leases.findById(inv.leaseId).lean() : null,
+  ])
+  const bankLine = O ? [O.bankName || O.bank, O.bankBranch, O.acctNo ? `A/c ••••${String(O.acctNo).slice(-4)}` : '', O.ifsc ? `IFSC ${O.ifsc}` : ''].filter(Boolean).join(' · ') : ''
+  const tdsRate = inv.tdsRate ?? (inv.base ? Math.round((inv.tds || 0) * 10000 / inv.base) / 100 : 0)
+  return {
+    invoiceId: inv._id, number: inv.number, type: inv.type, voucher: !!inv.voucher,
+    period: inv.period, periodLabel: perLabel(inv.period), date: inv.date, dueDate: inv.dueDate,
+    base: inv.base, gst: inv.gst || 0, gstMode: inv.voucher ? 'None' : inv.gst ? 'Forward' : inv.rcm ? 'RCM' : 'None',
+    total: inv.total, net: inv.net,
+    tds: { section: O && !O.pan ? '206AA' : '194-I', rate: tdsRate, amount: inv.tds || 0 },
+    desc: inv.desc || '',
+    owner: { name: O?.name || inv.ownerId, pan: O?.pan || '', gstin: O?.gstin || '', bank: !!(O?.acctNo || O?.bankName), bankLine, tdsRate },
+    property: { code: P?.code || '', name: P?.name || '', type: P?.type || '' },
+    lease: { ref: L?.ref || '', start: L?.start || '', end: L?.end || '' },
+  }
+}
+
+async function post(path, body) {
+  const url = env.ledgertrace.url.replace(/\/+$/, '') + path
+  const res = await fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Api-Key': env.ledgertrace.apiKey },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(env.ledgertrace.timeoutMs),
+  })
+  let j = {}; try { j = await res.json() } catch { /* not json */ }
+  if (!res.ok || !j.ok) throw new Error(j.error || `Ledger Trace answered HTTP ${res.status}`)
+  return j
+}
+
+/**
+ * Send one invoice. Returns { ok, ref?, existing?, message }. The outcome is kept on the invoice either way:
+ * lt = { ref, stage, label, sentAt, by } when it got through, lt = { error, triedAt, by } when it did not.
+ */
+/** Mark an invoice "not sent" without calling Ledger Trace (it was unreachable earlier in the same run). */
+export async function markNotSent(id, by, message) {
+  const at = new Date().toISOString()
+  await models.invoices.updateOne({ _id: id }, { $set: { lt: { error: message, triedAt: at, by }, updatedAt: at } })
+}
+
+export async function sendToLedgerTrace(id, by = 'TruSpace') {
+  if (!ledgerTraceOn()) return { ok: false, message: 'Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).' }
+  const inv = await models.invoices.findById(id).lean()
+  const why = cannotSend(inv)
+  if (why) return { ok: false, message: why }
+  const at = new Date().toISOString()
+  try {
+    const j = await post('/api/truspace/rent-invoice/', await payloadOf(inv))
+    const lt = { ref: j.ref, stage: j.stage, label: j.label, sentAt: at, by }
+    // Registered in Ledger Trace = Submitted here, until Ledger Trace reports it moving on
+    const status = j.existing ? {} : { status: 'Submitted' }
+    await models.invoices.updateOne({ _id: id }, { $set: { lt, ...status, updatedAt: at }, $push: { log: { at, by, text: `${j.existing ? 'Already in' : 'Sent to'} Ledger Trace as ${j.ref}` } } })
+    return { ok: true, ref: j.ref, existing: !!j.existing, message: `${inv.number} ${j.existing ? 'is already in' : 'sent to'} Ledger Trace as ${j.ref}.` }
+  } catch (e) {
+    const message = e.name === 'TimeoutError' ? 'Ledger Trace did not answer in time.' : /fetch failed|ECONNREFUSED|ENOTFOUND/.test(e.message) ? 'Ledger Trace could not be reached.' : e.message
+    await models.invoices.updateOne({ _id: id }, { $set: { lt: { error: message, triedAt: at, by }, updatedAt: at } })
+    return { ok: false, failed: true, message: `${inv.number} not sent to Ledger Trace: ${message}` }
+  }
+}
+
+/** Is this the key Ledger Trace sends with a status? */
+export function statusKeyOk(given) {
+  const want = env.ledgertrace.statusKey
+  if (!want || !given) return false
+  const a = Buffer.from(String(given)), b = Buffer.from(want)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+/**
+ * Apply a status from Ledger Trace: { invoiceId, number, ltRef, stage, stageLabel, status, note, paidOn?, utr?, paidAmount?, mode? }.
+ * Returns the updated invoice, or throws { status, message }.
+ */
+export async function applyStatus(b) {
+  const inv = b.invoiceId ? await models.invoices.findById(String(b.invoiceId)).lean() : null
+  if (!inv) throw Object.assign(new Error(`No TruSpace invoice ${b.invoiceId || b.number || ''}.`), { status: 404 })
+  if (!ORDER[b.status]) throw Object.assign(new Error('status must be Submitted, Verified, Approved or Paid.'), { status: 400 })
+  if (inv.status === 'Paid' && b.status !== 'Paid') throw Object.assign(new Error(`${inv.number} is already paid here; ignoring “${b.status}”.`), { status: 409 })
+  const at = new Date().toISOString()
+  const set = { status: b.status, lt: { ...(inv.lt || {}), ref: b.ltRef || inv.lt?.ref, stage: b.stage, label: b.stageLabel || '', updatedAt: at }, updatedAt: at }
+  delete set.lt.error
+  if (b.status === 'Paid') {
+    if (b.paidOn) set.paidDate = String(b.paidOn).slice(0, 10)
+    if (b.utr) set.utr = String(b.utr)
+    if (b.paidAmount != null) set.paidAmount = +b.paidAmount
+    if (b.mode) set.payMode = String(b.mode)
+  }
+  const text = `Ledger Trace ${b.ltRef || ''}: ${b.stageLabel || b.status}${b.status === 'Paid' && b.utr ? ` · UTR ${b.utr}` : ''}${b.note ? ` — ${b.note}` : ''}`
+  await models.invoices.updateOne({ _id: inv._id }, { $set: set, $push: { log: { at, by: 'Ledger Trace', text } } })
+  const fresh = await models.invoices.findById(inv._id).lean()
+  if (inv.status !== fresh.status) notify.afterSave('invoices', { ...inv, id: inv._id }, { ...fresh, id: fresh._id }, SYSTEM)
+  return fresh
+}

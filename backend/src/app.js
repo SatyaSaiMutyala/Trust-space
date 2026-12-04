@@ -16,6 +16,7 @@ import mobileRouter from './routes/mobile.js'
 import importRouter from './routes/import.js'
 import provisioningRouter from './routes/provisioning.js'
 import { notFoundRoute, errorHandler } from './middleware/errors.js'
+import ledgertraceRouter from './routes/ledgertrace.js'
 
 if (!env.auth.jwtSecret) throw new Error('JWT_SECRET must be set in production.')
 
@@ -33,6 +34,9 @@ app.use('/api/auth', authRouter)
 
 // PACE identity hub (server-to-server, guarded by X-Provisioning-Token)
 app.use('/api/provisioning', provisioningRouter)
+
+// Ledger Trace (payments): status from Ledger Trace (key-checked) and staff "Send again"
+app.use('/api/ledgertrace', ledgertraceRouter)
 
 // Signed-in users only
 app.use('/api/users', usersRouter)

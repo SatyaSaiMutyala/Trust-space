@@ -110,6 +110,13 @@ export function crudController(cfg) {
     const max = all.reduce((m, r) => Math.max(m, parseInt(String(r[field] || '').split('-')[1], 10) || 0), 0)
     return `${prefix}-${String(max + 1).padStart(pad, '0')}`
   }
+  /** An invoice that is in Ledger Trace is approved and paid there: its status, amounts and payment can't change here. */
+  const LT_LOCKED = ['status', 'base', 'gst', 'rcm', 'tds', 'total', 'net', 'period', 'type', 'ownerId', 'propertyId', 'leaseId', 'number', 'paidDate', 'utr', 'paidAmount', 'tdsDeducted']
+  const ltGuard = (existing, body) => {
+    if (cfg.path !== 'invoices' || !existing?.lt?.ref) return
+    const touched = body === null ? ['delete'] : LT_LOCKED.filter(k => body[k] !== undefined && JSON.stringify(body[k]) !== JSON.stringify(existing[k]))
+    if (touched.length) throw new ApiError(409, `This invoice is in Ledger Trace as ${existing.lt.ref}. Its approval and payment happen there; the status here follows Ledger Trace.`, { code: 'in_ledgertrace' })
+  }
   const canWrite = user => {
     if (cfg.writeRoles && !cfg.writeRoles.includes(user.role)) throw new ApiError(403, `${cap(ROLE_WORDS[user.role] || 'You')} can view ${cfg.plural} but can’t change them.`, { code: 'forbidden' })
   }
@@ -166,6 +173,7 @@ export function crudController(cfg) {
       const scope = await scopeFor(req.user, true)
       if (existing && !inScope(existing, scope)) throw outOfScope()
       if (!inScope({ _id: id, ...body }, scope)) throw outOfScope()
+      ltGuard(existing, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       const rec = stamp(await derive(cfg, body, existing), existing)
       if (existing) {
@@ -187,6 +195,7 @@ export function crudController(cfg) {
       if (!existing || !inScope(existing, await scopeFor(req.user))) throw missing(id)
       const scope = await scopeFor(req.user, true)
       if (!inScope(existing, scope)) throw outOfScope()
+      ltGuard(existing, body)
       const { _id, ...current } = existing // eslint-disable-line no-unused-vars
       const merged = { ...current, ...body }
       if (!inScope({ _id: id, ...merged }, scope)) throw outOfScope()
@@ -203,6 +212,7 @@ export function crudController(cfg) {
       const rec = await Model.findById(id).lean()
       if (!rec || !inScope(rec, await scopeFor(req.user))) throw missing(id)
       if (!inScope(rec, await scopeFor(req.user, true))) throw outOfScope()
+      ltGuard(rec, null)
       // an owner may withdraw their own invoice only while it is still unchecked
       if (cfg.path === 'invoices' && req.user.role === 'owner' && rec.status !== 'Submitted') throw new ApiError(403, `This invoice has already been ${String(rec.status).toLowerCase()}, so it can’t be withdrawn. Message the facilities team if something is wrong.`, { code: 'forbidden' })
       const blockers = []

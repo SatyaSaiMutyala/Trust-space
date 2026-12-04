@@ -1187,3 +1187,92 @@ test('import commit: creates in order with cross-sheet links, skips existing, le
   assert.deepEqual(csL.owners.map(x => [x.ownerId === csO.id ? 'cs' : 'owner', x.rent, x.dep, x.gst, x.role]), [['owner', 75, 100, '', undefined], ['cs', 25, 0, 'None', 'coShare']])
   assert.deepEqual(csL.rentSteps.map(s => [s.from, s.kind, s.value, s.every, s.until]), [['2029-05-01', 'pct', 10, 0, ''], ['2030-05-01', 'amt', 2000, 12, '2032-12-31'], ['2033-01-01', 'rent', 60000, 0, '']])
 })
+
+test('Ledger Trace: rent goes there as it is generated, its status comes back, and it is locked here', async () => {
+  const http = await import('node:http')
+  const { env } = await import('../src/config/env.js')
+  // a fake Ledger Trace: records what it is sent, answers like the real intake (same invoice again = same document)
+  const got = []; const made = {}; let down = false
+  const lt = http.createServer((req, res) => {
+    let raw = ''; req.on('data', c => { raw += c }); req.on('end', () => {
+      const body = JSON.parse(raw || '{}'); got.push({ url: req.url, key: req.headers['x-api-key'], body })
+      if (down) { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end('{"ok":false,"error":"Server error"}') }
+      const existing = !!made[body.invoiceId]; made[body.invoiceId] ||= `COS-2027-${String(Object.keys(made).length + 1).padStart(3, '0')}`
+      res.writeHead(existing ? 200 : 201, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, ref: made[body.invoiceId], stage: 1, label: 'Registered', ...(existing ? { existing: true } : {}) }))
+    })
+  })
+  await new Promise(r => lt.listen(0, r))
+  const saved = { ...env.ledgertrace }
+  Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'lt-intake-key', statusKey: 'lt-status-key', from: '2027-01' })
+  try {
+    // 1 · generating a month sends every rent invoice once
+    const gen = await call('POST', '/invoices/generate', { period: '2027-01' })
+    assert.equal(gen.status, 200)
+    assert.ok(gen.body.data.created.length > 0)
+    assert.equal(got.length, gen.body.data.created.length)
+    assert.ok(got.every(g => g.url === '/api/truspace/rent-invoice/' && g.key === 'lt-intake-key' && g.body.type === 'Rent'))
+    const first = got[0].body
+    assert.equal(first.period, '2027-01'); assert.equal(first.periodLabel, 'Jan 2027')
+    assert.ok(first.owner.name && first.property.code && first.lease.ref)
+    assert.ok(['194-I', '206AA'].includes(first.tds.section))
+    const inv = (await call('GET', `/invoices/${first.invoiceId}`)).body.data
+    assert.match(inv.lt.ref, /^COS-2027-/)
+    assert.equal(inv.status, 'Submitted') // Registered in Ledger Trace = Submitted here
+    const cfg = await call('GET', '/ledgertrace/config')
+    assert.deepEqual(cfg.body.data, { on: true, from: '2027-01' })
+    assert.ok(inv.log.some(l => /Sent to Ledger Trace as COS-2027-/.test(l.text)))
+
+    // 2 · once there, approval, payment and deletion are refused here
+    const locked = await call('PATCH', `/invoices/${inv.id}`, { status: 'Approved' })
+    assert.equal(locked.status, 409); assert.match(locked.body.message, /in Ledger Trace as COS-2027-/)
+    assert.equal((await call('DELETE', `/invoices/${inv.id}`)).status, 409)
+    assert.equal((await call('PATCH', `/invoices/${inv.id}`, { desc: 'note only' })).status, 200) // other fields still editable
+
+    // 3 · the status comes back from Ledger Trace
+    const status = (b, key = 'lt-status-key') => fetch(base + '/ledgertrace/status', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-API-Key': key }, body: JSON.stringify(b) }).then(async r => ({ status: r.status, body: await r.json() }))
+    assert.equal((await status({ invoiceId: inv.id, status: 'Verified' }, 'wrong')).status, 401)
+    const v = await status({ invoiceId: inv.id, number: inv.number, ltRef: inv.lt.ref, stage: 3, stageLabel: 'CMD Invoice Approval', status: 'Verified', note: '' })
+    assert.equal(v.status, 200, JSON.stringify(v.body)); assert.equal(v.body.success, true)
+    let now = (await call('GET', `/invoices/${inv.id}`)).body.data
+    assert.equal(now.status, 'Verified'); assert.equal(now.lt.stage, 3)
+    const p = await status({ invoiceId: inv.id, number: inv.number, ltRef: inv.lt.ref, stage: 9, stageLabel: 'Completed', status: 'Paid', paidOn: '2027-01-06', utr: 'HDFCR5202701060001', paidAmount: inv.net })
+    assert.equal(p.status, 200)
+    now = (await call('GET', `/invoices/${inv.id}`)).body.data
+    assert.equal(now.status, 'Paid'); assert.equal(now.paidDate, '2027-01-06'); assert.equal(now.utr, 'HDFCR5202701060001'); assert.equal(now.paidAmount, inv.net)
+    assert.ok(now.log.some(l => l.by === 'Ledger Trace' && /UTR HDFCR5202701060001/.test(l.text)))
+    assert.equal((await status({ invoiceId: inv.id, status: 'Approved' })).status, 409) // never back from Paid
+    assert.equal((await status({ invoiceId: 'nope', status: 'Paid' })).status, 404)
+
+    // 4 · a failed send stays on the invoice until someone presses "Send again"; sending twice never doubles it
+    const other = (await call('GET', '/invoices?period=2027-02&limit=1')).body.data[0]
+    assert.equal(other, undefined)
+    down = true
+    const before2 = got.length
+    const gen2 = await call('POST', '/invoices/generate', { period: '2027-02' })
+    assert.ok(gen2.body.data.created.length > 1)
+    assert.equal(got.length, before2 + 1) // stopped after the first failure: the rest were not each tried
+    assert.ok(gen2.body.data.created.slice(1).every(c => /failed earlier in this run/.test(c.ledgerTrace)))
+    const failedId = gen2.body.data.created[0].id
+    let failed = (await call('GET', `/invoices/${failedId}`)).body.data
+    assert.ok(failed.lt.error && !failed.lt.ref)
+    assert.match(gen2.body.data.created[0].ledgerTrace, /^not sent:/)
+    down = false
+    const again = await call('POST', `/ledgertrace/send/${failedId}`)
+    assert.equal(again.status, 200, JSON.stringify(again.body))
+    failed = (await call('GET', `/invoices/${failedId}`)).body.data
+    assert.match(failed.lt.ref, /^COS-2027-/); assert.equal(failed.lt.error, undefined)
+    const twice = await call('POST', `/ledgertrace/send/${failedId}`)
+    assert.equal(twice.status, 400); assert.match(twice.body.message, /Already in Ledger Trace/)
+    // months before LEDGERTRACE_FROM were entered in Ledger Trace by hand: never sent
+    const old = (await call('GET', '/invoices?type=Rent&open=true&limit=100')).body.data.find(x => x.period < '2027-01' && !x.lt)
+    assert.ok(old, 'an unpaid rent invoice from before the go-live month')
+    const refused = await call('POST', `/ledgertrace/send/${old.id}`)
+    assert.equal(refused.status, 400); assert.match(refused.body.message, /handled in Ledger Trace by hand/)
+    const owner = await tokenFor('sr.kondapalli@example.com')
+    assert.equal((await call('POST', `/ledgertrace/send/${failedId}`, null, owner.accessToken)).status, 403)
+  } finally {
+    Object.assign(env.ledgertrace, saved)
+    lt.close()
+  }
+})

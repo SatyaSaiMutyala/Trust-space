@@ -42,7 +42,7 @@ export default function OwnerInvoiceScreen() {
   };
   const footer = !inv ? null
     : inv.status === 'Rejected' && !inv.voucher ? <Button title="Raise corrected invoice" variant="primary" full icon="file-text" onPress={() => nav.navigate('NewInvoice', { propertyId: inv.propertyId, type: inv.type, period: inv.period })} />
-      : inv.status === 'Submitted' && !inv.voucher ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
+      : inv.status === 'Submitted' && !inv.voucher && !inv.lt?.ref ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
         : null;
   return (
     <Screen footer={footer || err ? <Footer hint={err || (inv?.status === 'Submitted' ? 'Not checked yet. You can still withdraw it and send a corrected one.' : undefined)} hintColor={err ? 'coralInk' : 'muted'}>{footer}</Footer> : null}>

@@ -29,7 +29,7 @@ export default function ToApproveScreen() {
   const [reject, setReject] = useState(false);
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
-  const base = queue.data?.data || [];
+  const base = (queue.data?.data || []).filter(x => !x.lt?.ref); // invoices in Ledger Trace are approved there, not here
   const list = wanted && single.data?.data ? [single.data.data, ...base.filter(x => x.id !== wanted)] : base;
   const inv = list[i];
   const loading = queue.isLoading || (wanted && single.isLoading);

@@ -77,6 +77,10 @@ Edit `backend/.env`:
 | `MAIL_HOST` … `MAIL_FROM_NAME` | your SMTP account (sign-up codes, password resets, approval mails). Same values as on your laptop; with `MAIL_HOST` empty, mails are only logged and nobody can sign up |
 | `MAIL_CONTACT` | how owners reach the facilities team, shown in the emails (a phone number or address) |
 | `FIREBASE_ADMIN_FILE` | `firebase-admin.json` (push notifications, see below). Leave empty to run without push |
+| `LEDGERTRACE_URL` | `https://ledgertrace.mytrustlab.co.in` — rent invoices go there as they are generated. Leave empty to keep rent inside TruSpace only |
+| `LEDGERTRACE_API_KEY` | the same value as Ledger Trace's `TRUSPACE_API_KEY` |
+| `LEDGERTRACE_STATUS_KEY` | the same value as Ledger Trace's `TRUSPACE_STATUS_KEY` (Ledger Trace sends it with each status to `/api/ledgertrace/status`) |
+| `LEDGERTRACE_FROM` | first rent month sent to Ledger Trace, e.g. `2027-01`. Earlier months were entered there by hand and are never sent, so nothing is entered twice. Blank = the current month |
 
 Push notifications need the Firebase **service-account** key on the server. It is not in git (`.gitignore`), so copy it
 from your laptop, or download a fresh one from the Firebase console (Project settings → Service accounts → Generate new

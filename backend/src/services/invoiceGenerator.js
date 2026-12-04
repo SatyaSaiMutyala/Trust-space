@@ -14,6 +14,7 @@ import { deriveInvoice } from '../resources/derive.js'
 import { newId } from '../utils/ids.js'
 import { todayIST } from '../controllers/reportContext.js'
 import { env } from '../config/env.js'
+import { ledgerTraceOn, ledgerTraceFrom, sendToLedgerTrace, markNotSent } from './ledgertrace.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
@@ -53,6 +54,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status } =
   const have = new Set(existing.map(i => `${i.leaseId}|${i.ownerId}`))
   const taken = new Set(existing.map(i => i.number))
   const created = [], skipped = []
+  let ltDown = '' // set at the first failed send: the rest of the run is marked not sent instead of each waiting on Ledger Trace
   for (const L of leases) {
     const lease = { ...L, id: L._id }
     if (L.exit && L.exit.stage >= 5) { skipped.push({ leaseRef: L.ref, reason: 'Lease terminated' }); continue }
@@ -80,7 +82,13 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status } =
       const now = new Date().toISOString()
       const doc = await models.invoices.create({ _id: newId(), ...full, createdAt: now, updatedAt: now })
       have.add(`${L._id}|${s.ownerId}`)
-      created.push({ id: doc._id, number: doc.number, leaseRef: L.ref, owner: who, net: doc.net })
+      // straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer)
+      let lt = null
+      if (ledgerTraceOn() && period >= ledgerTraceFrom()) {
+        if (ltDown) { await markNotSent(doc._id, by, ltDown); lt = { ok: false, message: ltDown } } // one failure is enough: no waiting on every invoice
+        else { lt = await sendToLedgerTrace(doc._id, by); if (lt.failed) ltDown = `Not sent — Ledger Trace failed earlier in this run (${lt.message.replace(/^.*?: /, '')}). Use Send again.` }
+      }
+      created.push({ id: doc._id, number: doc.number, leaseRef: L.ref, owner: who, net: doc.net, ...(lt ? { ledgerTrace: lt.ok ? lt.ref : `not sent: ${lt.message}` } : {}) })
     }
   }
   // One record per month: when it was first generated, the last run, and everything created so far (later runs only add the missing ones).
