@@ -1,24 +1,43 @@
 /* Rent invoice generation (staff and admin):
- *   POST /api/invoices/generate        { period?: "2026-11" }  — generate this (or the given) month's rent invoices now
+ *   POST /api/invoices/generate        { periods?: ["2026-11", …], leaseIds?: [...] } — rent for those months (default: this month)
+ *                                      for those leases (default: every running lease); { period } still works
  *   GET  /api/invoices/generate        ?period=2026-11         — what the last run for that month did
  * Mounted before the generic /api/invoices/:id routes. */
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
-import { generateRentInvoices, lastRun } from '../services/invoiceGenerator.js'
+import { generateRentInvoices, generateRentFor, lastRun } from '../services/invoiceGenerator.js'
 import { ok } from '../utils/respond.js'
 import { badRequest } from '../utils/ApiError.js'
 import { count } from '../utils/text.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
+const todayIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
 const router = Router()
 const staffOnly = [requireAuth, requireRole('admin', 'staff')] // only these two paths — everything else under /invoices falls through to the generic routes
 
 router.post('/generate', ...staffOnly, async (req, res) => {
-  const period = req.body?.period
-  if (period !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(String(period))) throw badRequest('The month must look like 2026-11.', { period: 'Use YYYY-MM' })
-  const r = await generateRentInvoices({ period, by: req.user.name || req.user.email })
-  const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${perLabel(r.period)}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${perLabel(r.period)} — ${r.skipped.length ? 'every lease is already invoiced or not due' : 'no active leases'}.`
+  const b = req.body || {}
+  // months: { periods: [...] } for one or several, or the older { period }; none = the current month
+  const periods = Array.isArray(b.periods) ? b.periods.map(String) : b.period !== undefined ? [String(b.period)] : []
+  const bad = periods.find(p => !/^\d{4}-(0[1-9]|1[0-2])$/.test(p))
+  if (bad !== undefined) throw badRequest('The month must look like 2026-11.', { period: 'Use YYYY-MM' })
+  if (periods.length > 36) throw badRequest('Choose at most 36 months at a time.')
+  const now = todayIST().slice(0, 7)
+  // leases: { leaseIds: [...] } for chosen ones; missing = every running lease
+  let leaseIds
+  if (b.leaseIds !== undefined) {
+    if (!Array.isArray(b.leaseIds) || !b.leaseIds.length) throw badRequest('Choose at least one lease, or leave the list out for every lease.')
+    leaseIds = [...new Set(b.leaseIds.map(String))].slice(0, 1000)
+  }
+  if (periods.length <= 1 && !leaseIds) { // one month for everyone: the original behaviour and wording
+    const r = await generateRentInvoices({ period: periods[0], by: req.user.name || req.user.email })
+    const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${perLabel(r.period)}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${perLabel(r.period)} — ${r.skipped.length ? 'every lease is already invoiced or not due' : 'no active leases'}.`
+    return ok(res, msg, r)
+  }
+  const r = await generateRentFor({ periods: periods.length ? periods : [now], leaseIds, by: req.user.name || req.user.email })
+  const months = r.periods.map(perLabel).join(', ')
+  const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${months}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${months} — ${r.skipped.length ? 'every chosen lease is already invoiced or not due' : 'no active leases'}.`
   return ok(res, msg, r)
 })
 

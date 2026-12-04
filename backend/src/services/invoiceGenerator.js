@@ -24,7 +24,7 @@ const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d
 const fyOf = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); const a = m >= 4 ? y : y - 1; return `${String(a).slice(2)}-${String(a + 1).slice(2)}` }
 
 /** Record of each run (one per month), so the scheduler knows what it has done and the web can show "generated on …". */
-const runSchema = new mongoose.Schema({ _id: String, period: String, ranAt: String, lastRunAt: String, by: String, lastBy: String, created: Number, skipped: Number, details: mongoose.Schema.Types.Mixed }, { versionKey: false })
+const runSchema = new mongoose.Schema({ _id: String, period: String, ranAt: String, lastRunAt: String, by: String, lastBy: String, created: Number, skipped: Number, partial: Boolean, details: mongoose.Schema.Types.Mixed }, { versionKey: false })
 export const InvoiceRun = mongoose.models.InvoiceRun || mongoose.model('InvoiceRun', runSchema)
 
 /** The next invoice number for an owner in a financial year: <prefix>/<fy>/<seq>, continuing their own sequence. */
@@ -40,12 +40,12 @@ async function nextNumber(owner, date, taken) {
  * Generate the rent invoices of one month. period "YYYY-MM" (default: the current month, IST).
  * Returns { period, created: [{ id, number, leaseRef, owner, net }], skipped: [{ leaseRef, owner?, reason }] }.
  */
-export async function generateRentInvoices({ period, by = 'TruSpace', status } = {}) {
+export async function generateRentInvoices({ period, by = 'TruSpace', status, leaseIds } = {}) {
   const today = todayIST(); period = period || today.slice(0, 7)
   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error('period must look like 2026-11')
   status = status || env.invoices.autoStatus
   const [leases, owners, existing] = await Promise.all([
-    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' } }).lean(),
+    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(leaseIds ? { _id: { $in: leaseIds } } : {}) }).lean(),
     models.owners.find({}).lean(),
     models.invoices.find({ type: 'Rent', period, status: { $ne: 'Rejected' } }, { leaseId: 1, ownerId: 1, number: 1 }).lean(),
   ])
@@ -54,6 +54,10 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status } =
   const have = new Set(existing.map(i => `${i.leaseId}|${i.ownerId}`))
   const taken = new Set(existing.map(i => i.number))
   const created = [], skipped = []
+  if (leaseIds) { // chosen leases that do not run this month say so, instead of quietly producing nothing
+    const running = new Set(leases.map(L => L._id))
+    for (const L of await models.leases.find({ _id: { $in: leaseIds.filter(id => !running.has(id)) } }, { ref: 1, status: 1, start: 1, end: 1 }).lean()) skipped.push({ leaseRef: L.ref, reason: L.status === 'Draft' ? 'Lease is a draft' : period < L.start.slice(0, 7) ? `Lease starts ${L.start}` : `Lease ended ${L.end}` })
+  }
   let ltDown = '' // set at the first failed send: the rest of the run is marked not sent instead of each waiting on Ledger Trace
   for (const L of leases) {
     const lease = { ...L, id: L._id }
@@ -96,9 +100,22 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status } =
   // One record per month: when it was first generated, the last run, and everything created so far (later runs only add the missing ones).
   const prev = await InvoiceRun.findById(`rent-${period}`).lean()
   const now = new Date().toISOString()
-  const run = { _id: `rent-${period}`, period, ranAt: prev?.ranAt || now, lastRunAt: now, by: prev?.by || by, lastBy: by, created: (prev?.created || 0) + created.length, skipped: skipped.length, details: { created: [...(prev?.details?.created || []), ...created], skipped } }
+  const run = { _id: `rent-${period}`, period, ranAt: prev?.ranAt || now, lastRunAt: now, by: prev?.by || by, lastBy: by, partial: leaseIds ? (prev ? !!prev.partial : true) : false, created: (prev?.created || 0) + created.length, skipped: skipped.length, details: { created: [...(prev?.details?.created || []), ...created], skipped } }
   await InvoiceRun.findByIdAndUpdate(run._id, run, { upsert: true })
   return { period, created, skipped, ranAt: run.ranAt, lastRunAt: now }
+}
+
+/**
+ * Generate rent for several months and/or chosen leases. periods: ["2026-11", "2026-12"]; leaseIds: undefined = every lease.
+ * Each month runs on its own (already-invoiced leases are skipped, as always). Returns { periods, created, skipped, months }.
+ */
+export async function generateRentFor({ periods, leaseIds, by = 'TruSpace' } = {}) {
+  const months = []
+  for (const period of [...new Set(periods)].sort()) {
+    const r = await generateRentInvoices({ period, by, leaseIds })
+    months.push({ period, created: r.created.map(c => ({ ...c, period })), skipped: r.skipped.map(s => ({ ...s, period })) })
+  }
+  return { periods: months.map(m => m.period), months, created: months.flatMap(m => m.created), skipped: months.flatMap(m => m.skipped) }
 }
 
 export const lastRun = period => InvoiceRun.findById(`rent-${period || todayIST().slice(0, 7)}`).lean()
@@ -107,7 +124,8 @@ export const lastRun = period => InvoiceRun.findById(`rent-${period || todayIST(
 let timer = null
 export async function runIfDue() {
   const period = todayIST().slice(0, 7)
-  if (await InvoiceRun.exists({ _id: `rent-${period}` })) return null
+  const done = await InvoiceRun.findById(`rent-${period}`).lean()
+  if (done && !done.partial) return null // a run for chosen leases only does not count: the 1st still does every lease
   const r = await generateRentInvoices({ period, by: 'TruSpace (monthly)' })
   console.log(`Rent invoices for ${perLabel(period)}: ${r.created.length} generated, ${r.skipped.length} skipped`)
   return r

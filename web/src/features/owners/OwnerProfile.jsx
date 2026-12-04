@@ -1,5 +1,5 @@
 /* Owner profile sections (prototype ownerProfile). full = show the whole account number. */
-import { useStore } from '../../store/store'
+import { useStore, isOwner, isFranchisee } from '../../store/store'
 import { maskAcct, fmtAddr, noticeAddrOf, bankState, tdsRate, panValid, certFor } from '../../domain/lease'
 import { TODAY } from '../../domain/utils'
 import { StatusChip } from '../../components/ui/Status'
@@ -22,6 +22,7 @@ export default function OwnerProfile({ O, full }) {
       <Sec t="Identity & tax">
         {F('Name as per PAN', O.name)}{F('Type', O.party === 'Co-share' ? `${O.kind} · Co-share` : O.kind)}{F('PAN', <span className="mono">{O.pan || ''}</span>)}{F('GSTIN', <span className="mono">{O.party === 'Co-share' ? 'Not applicable (co-share)' : O.gstin || 'Unregistered'}</span>)}
         {F('TDS rate today', `${tdsRate(O.id, TODAY)}%${!panValid(O) ? ' — no valid PAN' : certFor(O, TODAY) ? ' — lower-deduction certificate' : ''}`)}
+        {isOwner() || isFranchisee() ? null : F('Vendor code (Ledger Trace)', O.vendorCode ? <><span className="mono">{O.vendorCode}</span>{O.vendorName && O.vendorName !== O.name ? <span className="small muted"> · {O.vendorName}</span> : null}</> : <span className="muted">Not mapped</span>)}
         {F('KYC copies', [O.panFile ? 'PAN' : '', O.gstFile ? 'GST' : ''].filter(Boolean).join(', ') || <span className="muted">None uploaded</span>)}
       </Sec>
       <Sec t="Contact">

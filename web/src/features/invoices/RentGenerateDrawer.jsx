@@ -1,0 +1,129 @@
+/* Generate rent (Rent & invoices → Generate rent): pick one month or several, and every running lease or chosen
+   ones, then generate. The server skips anything already invoiced, draft leases, rent-free months and closed
+   terminations, and says why; the result stays in the drawer. Months up to next month are offered (advance rent). */
+import { useMemo, useState } from 'react'
+import Box from '@mui/material/Box'
+import { S, prop, owner, closeDrawer, toast } from '../../store/store'
+import { callApi } from '../../app/store'
+import { refreshPortfolio } from '../../app/bootstrap'
+import { TODAY, perAdd, perLabel, fy, inr } from '../../domain/utils'
+import { leaseOwners, leaseState } from '../../domain/lease'
+import DrawerLayout from '../../components/app/DrawerLayout'
+import { Btn, Panel } from '../../components/ui/Layout'
+
+const thisMonth = TODAY.slice(0, 7)
+const fyStart = p => { const y = +p.slice(0, 4), m = +p.slice(5, 7); return `${m >= 4 ? y : y - 1}-04` }
+
+const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRadius: 99, cursor: 'pointer', border: '1.5px solid', borderColor: on ? 'var(--accent, #1d7a3e)' : 'var(--line)', bgcolor: on ? 'color-mix(in srgb, var(--accent, #1d7a3e) 12%, var(--surface))' : 'var(--surface)', fontWeight: on ? 600 : 400, color: 'inherit' })
+
+export default function RentGenerateDrawer() {
+  // months: the last 12 and next month, newest first; anything earlier can be added with the month picker
+  const offered = useMemo(() => Array.from({ length: 13 }, (_, i) => perAdd(thisMonth, 1 - i)), [])
+  const [months, setMonths] = useState([thisMonth])
+  const [extra, setExtra] = useState('')
+  const [everyone, setEveryone] = useState(true)
+  const [chosen, setChosen] = useState([])
+  const [q, setQ] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState(null)
+
+  const leases = useMemo(() => S.leases.filter(L => L.status !== 'Draft').map(L => {
+    const P = prop(L.propertyId)
+    return { id: L.id, ref: L.ref, place: P?.name || L.propertyId, code: P?.code || '', state: leaseState(L), owners: leaseOwners(L).map(o => owner(o.ownerId)?.name || o.ownerId).join(', ') }
+  }).sort((a, b) => a.place.localeCompare(b.place)), [])
+  const shown = leases.filter(L => !q || `${L.place} ${L.code} ${L.ref} ${L.owners}`.toLowerCase().includes(q.toLowerCase()))
+
+  const toggle = (list, set, v) => set(list.includes(v) ? list.filter(x => x !== v) : [...list, v])
+  const quick = {
+    'This month': [thisMonth],
+    'Last 3 months': [0, 1, 2].map(i => perAdd(thisMonth, -i)),
+    'This financial year': Array.from({ length: 12 }, (_, i) => perAdd(fyStart(thisMonth), i)).filter(p => p <= thisMonth),
+  }
+  const ready = months.length > 0 && (everyone || chosen.length > 0)
+
+  const run = async () => {
+    setBusy(true); setResult(null)
+    try {
+      const body = { periods: [...months].sort(), ...(everyone ? {} : { leaseIds: chosen }) }
+      const r = await callApi('invoicesGenerate', body)
+      toast(r.message, r.data?.created?.length ? 'success' : 'info')
+      setResult({ message: r.message, ...r.data })
+    } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
+  }
+  const done = async () => { closeDrawer(); await refreshPortfolio({ force: true }) }
+
+  const created = result?.created || []
+  const skipped = (result?.skipped || []).filter(s => s.reason !== 'Already invoiced')
+  const already = (result?.skipped || []).length - skipped.length
+
+  return (
+    <DrawerLayout title="Generate rent" sub="Choose the months and the leases. Anything already invoiced is skipped, so nothing is raised twice."
+      footer={<>
+        <Btn onClick={done}>{result ? 'Done' : 'Cancel'}</Btn>
+        <Btn primary disabled={!ready || busy} onClick={run}>{busy ? 'Generating…' : `Generate ${months.length > 1 ? `${months.length} months` : months[0] ? perLabel(months[0]) : ''}${everyone ? ' · all leases' : ` · ${chosen.length} lease${chosen.length === 1 ? '' : 's'}`}`}</Btn>
+      </>}>
+      <Panel title={<h3>1. Months</h3>} sub={months.length ? [...months].sort().map(perLabel).join(', ') : 'Choose at least one month'}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
+          {Object.entries(quick).map(([label, list]) => <Box key={label} component="button" type="button" sx={chip(false)} onClick={() => setMonths(list)}>{label}</Box>)}
+          <Box component="button" type="button" sx={chip(false)} onClick={() => setMonths([])}>Clear</Box>
+        </Box>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {offered.map(p => <Box key={p} component="button" type="button" aria-pressed={months.includes(p)} sx={chip(months.includes(p))} onClick={() => toggle(months, setMonths, p)}>{perLabel(p)}{p > thisMonth ? ' (next)' : ''}</Box>)}
+          {months.filter(p => !offered.includes(p)).map(p => <Box key={p} component="button" type="button" aria-pressed sx={chip(true)} onClick={() => toggle(months, setMonths, p)}>{perLabel(p)} ✕</Box>)}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 1.5, flexWrap: 'wrap' }}>
+          <span className="small muted">An earlier month:</span>
+          <input type="month" value={extra} max={thisMonth} onChange={e => setExtra(e.target.value)} style={{ font: 'inherit', padding: '5px 8px', border: '1px solid var(--line)', borderRadius: 7 }} aria-label="An earlier month" />
+          <Btn sm disabled={!extra || months.includes(extra)} onClick={() => { setMonths([...months, extra]); setExtra('') }}>Add</Btn>
+          <span className="small muted">FY {fy(thisMonth + '-01')} runs from {perLabel(fyStart(thisMonth))}.</span>
+        </Box>
+      </Panel>
+
+      <Panel title={<h3>2. Leases</h3>} sub={everyone ? `Every running lease (${leases.length})` : `${chosen.length} of ${leases.length} chosen`} sx={{ mt: 2 }}>
+        <Box sx={{ display: 'flex', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
+          <Box component="button" type="button" aria-pressed={everyone} sx={chip(everyone)} onClick={() => setEveryone(true)}>All leases</Box>
+          <Box component="button" type="button" aria-pressed={!everyone} sx={chip(!everyone)} onClick={() => setEveryone(false)}>Choose leases</Box>
+        </Box>
+        {everyone ? <p className="small muted" style={{ margin: 0 }}>One invoice per owner of every running lease, for each month chosen. Co-shares get a payment voucher.</p> : (
+          <>
+            <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
+              <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search property, code, lease or owner" aria-label="Search leases" style={{ flex: 1, minWidth: 200, font: 'inherit', padding: '7px 10px', border: '1px solid var(--line)', borderRadius: 7 }} />
+              <Btn sm onClick={() => setChosen([...new Set([...chosen, ...shown.map(L => L.id)])])}>Select shown</Btn>
+              <Btn sm onClick={() => setChosen([])} disabled={!chosen.length}>Clear</Btn>
+            </Box>
+            <Box sx={{ border: '1px solid var(--line)', borderRadius: '10px', maxHeight: 320, overflowY: 'auto' }}>
+              {shown.map((L, i) => (
+                <Box component="label" key={L.id} sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start', px: 1.5, py: 1, borderTop: i ? '1px solid var(--line)' : 0, cursor: 'pointer', '&:hover': { bgcolor: 'color-mix(in srgb, var(--line) 30%, transparent)' } }}>
+                  <input type="checkbox" checked={chosen.includes(L.id)} onChange={() => toggle(chosen, setChosen, L.id)} style={{ marginTop: 3, width: 16, height: 16 }} />
+                  <span style={{ flex: 1, minWidth: 0 }}><b>{L.place}</b> <span className="muted small mono">{L.code}</span><br /><span className="small muted">{L.ref} · {L.owners} · {L.state}</span></span>
+                </Box>
+              ))}
+              {!shown.length ? <p className="small muted" style={{ margin: 12 }}>No lease matches “{q}”.</p> : null}
+            </Box>
+          </>
+        )}
+      </Panel>
+
+      {result ? (
+        <Panel title={<h3>Result</h3>} sub={result.message} sx={{ mt: 2 }}>
+          {created.length ? (
+            <table className="tbl" style={{ width: '100%' }}>
+              <thead><tr><th>Month</th><th>Invoice</th><th>Lease</th><th>Owner</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}</tr></thead>
+              <tbody>{created.map(c => <tr key={c.id}><td>{perLabel(c.period || result.period)}</td><td className="mono">{c.number}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}</tr>)}</tbody>
+            </table>
+          ) : <p className="small muted" style={{ margin: 0 }}>No new invoices.</p>}
+          {skipped.length ? (
+            <>
+              <h4 style={{ margin: '14px 0 6px' }}>Not generated</h4>
+              <table className="tbl" style={{ width: '100%' }}>
+                <thead><tr><th>Month</th><th>Lease</th><th>Owner</th><th>Why</th></tr></thead>
+                <tbody>{skipped.map((s, i) => <tr key={i}><td>{perLabel(s.period || result.period)}</td><td>{s.leaseRef}</td><td>{s.owner || '—'}</td><td>{s.reason}</td></tr>)}</tbody>
+              </table>
+            </>
+          ) : null}
+          {already ? <p className="small muted" style={{ margin: '10px 0 0' }}>{already} already invoiced before, left as they were.</p> : null}
+        </Panel>
+      ) : null}
+    </DrawerLayout>
+  )
+}

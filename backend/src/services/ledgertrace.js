@@ -53,7 +53,7 @@ async function payloadOf(inv) {
     total: inv.total, net: inv.net,
     tds: { section: O && !O.pan ? '206AA' : '194-I', rate: tdsRate, amount: inv.tds || 0 },
     desc: inv.desc || '',
-    owner: { name: O?.name || inv.ownerId, pan: O?.pan || '', gstin: O?.gstin || '', bank: !!(O?.acctNo || O?.bankName), bankLine, tdsRate },
+    owner: { name: O?.name || inv.ownerId, vendorCode: O?.vendorCode || '', pan: O?.pan || '', gstin: O?.gstin || '', bank: !!(O?.acctNo || O?.bankName), bankLine, tdsRate },
     property: { code: P?.code || '', name: P?.name || '', type: P?.type || '' },
     lease: { ref: L?.ref || '', start: L?.start || '', end: L?.end || '' },
   }
@@ -68,6 +68,22 @@ async function post(path, body) {
   let j = {}; try { j = await res.json() } catch { /* not json */ }
   if (!res.ok || !j.ok) throw new Error(j.error || `Ledger Trace answered HTTP ${res.status}`)
   return j
+}
+
+/** Every supplier Ledger Trace can file rent under: [{ code: 'VEN-0042', name, gstin, pan, category, status }]. */
+export async function ledgerTraceVendors() {
+  if (!ledgerTraceOn()) throw Object.assign(new Error('Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).'), { status: 503 })
+  const url = env.ledgertrace.url.replace(/\/+$/, '') + '/api/truspace/vendors/'
+  let res
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/json', 'X-Api-Key': env.ledgertrace.apiKey }, signal: AbortSignal.timeout(env.ledgertrace.timeoutMs) })
+  } catch (e) {
+    throw Object.assign(new Error(e.name === 'TimeoutError' ? 'Ledger Trace did not answer in time.' : 'Ledger Trace could not be reached.'), { status: 502 })
+  }
+  let j = {}; try { j = await res.json() } catch { /* not json */ }
+  if (res.status === 404) throw Object.assign(new Error('This Ledger Trace does not offer its vendor list yet — update Ledger Trace first.'), { status: 502 })
+  if (!res.ok || !j.ok) throw Object.assign(new Error(j.error || `Ledger Trace answered HTTP ${res.status}`), { status: 502 })
+  return j.vendors || []
 }
 
 /**

@@ -44,11 +44,13 @@ export const RESOURCES = [
   {
     path: 'owners', model: 'Owner', singular: 'owner', plural: 'owners',
     label: r => r.name,
-    search: ['name', 'phone', 'email', 'pan', 'gstin', 'addr.city', 'bankName'],
+    search: ['name', 'phone', 'email', 'pan', 'gstin', 'addr.city', 'bankName', 'vendorCode'],
     filters: { kind: {}, partnerId: {}, bankVerified: { type: 'bool' }, bankPending: { type: 'bool' }, prefContact: {}, panStatus: {} },
+    // the Ledger Trace supplier this owner's rent is filed under (VEN-0042); set only by PUT /api/ledgertrace/vendors
+    serverOnly: ['vendorCode', 'vendorName', 'vendorMapped'],
     sort: { name: 1 },
     required: [['name', 'Owner name']],
-    labels: { kind: 'Owner type', panStatus: 'PAN status', party: 'Owner or co-share' },
+    labels: { kind: 'Owner type', panStatus: 'PAN status', party: 'Owner or co-share', vendorCode: 'Vendor code' },
     // party: Owner = on the agreement; Co-share = paid a share of the rent (TDS on their PAN) but not on the agreement, no invoice, no GST
     enums: { kind: ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust'], panStatus: ['Valid', 'Inoperative', 'Not verified', ''], party: ['Owner', 'Co-share', ''] },
     refs: { partnerId: 'partners' },

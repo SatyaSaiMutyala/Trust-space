@@ -1277,6 +1277,78 @@ test('Ledger Trace: rent goes there as it is generated, its status comes back, a
   }
 })
 
+test('Ledger Trace vendors: owners are mapped to vendor codes, rent is sent with the code, and nothing else can change it', async () => {
+  const http = await import('node:http')
+  const { env } = await import('../src/config/env.js')
+  const VENDORS = [{ code: 'VEN-0042', name: 'K Srinivasa Rao', gstin: '', pan: true }, { code: 'VEN-0007', name: 'Lakshmi N Pydi', gstin: '', pan: true }]
+  const got = []
+  const lt = http.createServer((req, res) => {
+    let raw = ''; req.on('data', c => { raw += c }); req.on('end', () => {
+      got.push({ url: req.url, method: req.method, key: req.headers['x-api-key'], body: raw ? JSON.parse(raw) : null })
+      res.writeHead(req.method === 'GET' ? 200 : 201, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(req.method === 'GET' ? { ok: true, vendors: VENDORS } : { ok: true, ref: 'COS-2027-900', stage: 1, label: 'Registered' }))
+    })
+  })
+  await new Promise(r => lt.listen(0, r))
+  const saved = { ...env.ledgertrace }
+  Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'lt-intake-key', from: '2027-09' })
+  try {
+    const list = await call('GET', '/ledgertrace/vendors')
+    assert.equal(list.status, 200); assert.deepEqual(list.body.data.map(v => v.code), ['VEN-0042', 'VEN-0007'])
+    assert.equal(got[0].key, 'lt-intake-key'); assert.equal(got[0].url, '/api/truspace/vendors/')
+    const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
+    const ln = (await call('GET', '/owners?search=Pydi')).body.data[0]
+    // bad code, unknown code, one vendor for two owners: refused
+    assert.equal((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'ABC' } })).status, 400)
+    assert.match((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-9999' } })).body.message, /not in Ledger Trace/)
+    assert.match((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-0042', [ln.id]: 'VEN-0042' } })).body.message, /one owner only/)
+    const put = await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'ven-0042' } })
+    assert.equal(put.status, 200, JSON.stringify(put.body)); assert.equal(put.body.data.set, 1)
+    let O = (await call('GET', `/owners/${sr.id}`)).body.data
+    assert.equal(O.vendorCode, 'VEN-0042'); assert.equal(O.vendorName, 'K Srinivasa Rao'); assert.ok(O.vendorMapped.at)
+    assert.match((await call('PUT', '/ledgertrace/vendors', { map: { [ln.id]: 'VEN-0042' } })).body.message, /one owner only/)
+    // the owner form and the owner themself can neither change nor clear it
+    const { id, ...body } = O
+    await call('PUT', `/owners/${id}`, { ...body, vendorCode: 'VEN-0007' })
+    await call('PUT', `/owners/${id}`, (({ vendorCode, vendorName, vendorMapped, ...rest }) => rest)(body)) // eslint-disable-line no-unused-vars
+    const ownerTok = (await tokenFor('sr.kondapalli@example.com')).accessToken
+    await call('PATCH', `/owners/${id}`, { vendorCode: 'VEN-0007' }, ownerTok)
+    assert.equal((await call('GET', `/owners/${id}`)).body.data.vendorCode, 'VEN-0042')
+    assert.equal((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-0007' } }, ownerTok)).status, 403)
+    // rent for the owner goes to Ledger Trace with the code
+    const gen = await call('POST', '/invoices/generate', { period: '2027-09' })
+    assert.equal(gen.status, 200)
+    const sent = got.filter(g => g.method === 'POST').map(g => g.body)
+    assert.ok(sent.length)
+    assert.ok(sent.filter(b => b.owner.name === sr.name).every(b => b.owner.vendorCode === 'VEN-0042'))
+    assert.ok(sent.filter(b => b.owner.name !== sr.name).every(b => b.owner.vendorCode !== 'VEN-0042'))
+    // clearing the mapping
+    const clr = await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } })
+    assert.equal(clr.body.data.cleared, 1); assert.equal((await call('GET', `/owners/${sr.id}`)).body.data.vendorCode, undefined)
+    // new owners get their own code, OWN-0001 onwards, whatever the screen sends
+    const n1 = await call('POST', '/owners', { name: 'New Owner One', vendorCode: 'VEN-0042' })
+    assert.equal(n1.status, 201, JSON.stringify(n1.body)); assert.match(n1.body.data.vendorCode, /^OWN-\d{4}$/)
+    const own = k => `OWN-${String(+n1.body.data.vendorCode.slice(4) + k).padStart(4, '0')}`
+    const n2 = await call('PUT', '/owners/own-test-2', { name: 'New Owner Two' })
+    assert.equal(n2.body.data.vendorCode, own(1))
+    await call('PUT', '/owners/own-test-2', { name: 'New Owner Two (edited)' })
+    assert.equal((await call('GET', '/owners/own-test-2')).body.data.vendorCode, own(1)) // kept on edits
+    await call('DELETE', `/owners/${n1.body.data.id}`)
+    assert.equal((await call('POST', '/owners', { name: 'New Owner Three' })).body.data.vendorCode, own(2)) // never reused
+    // a new owner can still be mapped to a vendor already in Ledger Trace
+    assert.equal((await call('PUT', '/ledgertrace/vendors', { map: { 'own-test-2': 'VEN-0007' } })).status, 200)
+    assert.equal((await call('GET', '/owners/own-test-2')).body.data.vendorCode, 'VEN-0007')
+    // Ledger Trace down: a clear message, nothing stored
+    lt.close(); await new Promise(r => setTimeout(r, 20))
+    const down = await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-0042' } })
+    assert.equal(down.status, 502); assert.match(down.body.message, /could not be reached/)
+    assert.equal((await call('GET', `/owners/${sr.id}`)).body.data.vendorCode, undefined)
+  } finally {
+    Object.assign(env.ledgertrace, saved)
+    lt.close()
+  }
+})
+
 test('termination: condition from the dates, approvals in order, close only when complete, then rent stops and all is locked', async () => {
   const L0 = (await call('GET', '/leases/l3')).body.data
   const staff = (await tokenFor('facilities@trustlab.example')).accessToken
@@ -1339,4 +1411,32 @@ test('termination: condition from the dates, approvals in order, close only when
   assert.equal(r.body.data.termination, undefined)
   assert.equal(r.body.data.terminationHistory.at(-1).status, 'Withdrawn')
   assert.equal((await call('PUT', l, { ground: 'mutual' }, owner)).status, 403) // owners never change a termination
+})
+
+test('generate rent: one or several months, every lease or chosen ones; a run for some leases does not stop the 1st', async () => {
+  const { runIfDue, InvoiceRun } = await import('../src/services/invoiceGenerator.js')
+  // chosen lease, two months
+  const one = await call('POST', '/invoices/generate', { periods: ['2027-05', '2027-06'], leaseIds: ['l1'] })
+  assert.equal(one.status, 200, JSON.stringify(one.body))
+  assert.deepEqual(one.body.data.periods, ['2027-05', '2027-06'])
+  assert.ok(one.body.data.created.length >= 2)
+  assert.ok(one.body.data.created.every(c => c.leaseRef === 'TDPL-FAC-LSE-001'))
+  assert.match(one.body.message, /generated for May 2027, Jun 2027/)
+  // again: nothing twice
+  const again = await call('POST', '/invoices/generate', { periods: ['2027-05'], leaseIds: ['l1'] })
+  assert.equal(again.body.data.created.length, 0)
+  assert.ok(again.body.data.skipped.some(s => s.reason === 'Already invoiced'))
+  // a partial run is marked so, and the rest of the month is still generated when everyone is run
+  assert.equal((await InvoiceRun.findById('rent-2027-05').lean()).partial, true)
+  const all = await call('POST', '/invoices/generate', { periods: ['2027-05'] })
+  assert.ok(all.body.data.created.length > 0)
+  assert.ok(!all.body.data.created.some(c => c.leaseRef === 'TDPL-FAC-LSE-001')) // already done
+  assert.equal((await InvoiceRun.findById('rent-2027-05').lean()).partial, false)
+  // a chosen lease that does not run that month says why
+  const early = await call('POST', '/invoices/generate', { periods: ['2020-01'], leaseIds: ['l1'] })
+  assert.match(early.body.data.skipped[0].reason, /Lease starts/)
+  // validation
+  assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-13'] })).status, 400)
+  assert.equal((await call('POST', '/invoices/generate', { leaseIds: [] })).status, 400)
+  assert.equal(typeof runIfDue, 'function')
 })

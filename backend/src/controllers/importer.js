@@ -22,6 +22,7 @@ import { ApiError, badRequest } from '../utils/ApiError.js'
 import { ok, created } from '../utils/respond.js'
 import { count } from '../utils/text.js'
 import { newId } from '../utils/ids.js'
+import { nextOwnerCodes } from '../services/ownerCode.js'
 
 const MAX_FILE_MB = 10
 export const uploadSheet = multer({
@@ -415,7 +416,8 @@ export const importController = {
     const stamp = rec => ({ ...rec, createdAt: now, updatedAt: now })
     const idOf = hit => (hit?.id ? hit.id : hit?.sheet ? (hit.sheet.newId || hit.sheet.existingId || '') : '')
     const done = { owners: 0, properties: 0, leases: 0 }
-    for (const r of plan.owners.rows) if (r.action === 'create') { r.newId = newId(); await models.owners.create({ _id: r.newId, ...stamp(r.rec) }); done.owners++ }
+    const codes = await nextOwnerCodes(plan.owners.rows.filter(r => r.action === 'create').length) // OWN-0001 … for each new owner
+    for (const r of plan.owners.rows) if (r.action === 'create') { r.newId = newId(); await models.owners.create({ _id: r.newId, ...stamp(r.rec), vendorCode: codes[done.owners] }); done.owners++ }
     for (const r of plan.properties.rows) if (r.action === 'create') {
       r.newId = newId(); const ownerId = idOf(r.owner)
       await models.properties.create({ _id: r.newId, ...stamp({ ...r.rec, ownerId }) }); done.properties++

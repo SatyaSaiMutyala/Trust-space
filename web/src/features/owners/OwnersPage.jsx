@@ -19,6 +19,10 @@ import { useServerList } from '../../components/list/useServerList'
 import { ListToolbar, ListFilter, Pager } from '../../components/list/ListControls'
 import ComboFilter from '../invoices/ComboFilter'
 import { BankChip } from './OwnerProfile'
+import { useState } from 'react'
+import VendorMapDialog from './VendorMapDialog'
+import { canChange } from '../../store/access'
+import { useLedgertraceConfigQuery } from '../../app/api'
 
 const KINDS = ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust']
 const NONE = { bankVerified: '', bankPending: '' }
@@ -46,9 +50,13 @@ export default function OwnersPage() {
   useStore()
   const L = useServerList('owners', 'owners', { defaults: { limit: 10 } })
   const U = useServerList('owners-accounts', 'users', { defaults: { limit: 100 }, fixed: { role: 'owner' } })
+  const staff = !isOwner() && !isFranchisee()
+  const lt = useLedgertraceConfigQuery(undefined, { skip: !staff }).data?.data
+  const [mapOpen, setMapOpen] = useState(false)
   return (
     <>
-      <PageHead title="Owners" sub="Landlords of TrustLab premises, their tax status and portal access." actions={<>{isOwner() || isFranchisee() ? null : <Btn onClick={() => importOpen('owners')}>Import from Excel</Btn>}<Btn primary onClick={newOwner}>Add owner</Btn></>} />
+      <PageHead title="Owners" sub="Landlords of TrustLab premises, their tax status and portal access." actions={<>{staff && lt?.on && canChange('owners') ? <Btn onClick={() => setMapOpen(true)}>Map Ledger Trace vendors</Btn> : null}{staff ? <Btn onClick={() => importOpen('owners')}>Import from Excel</Btn> : null}<Btn primary onClick={newOwner}>Add owner</Btn></>} />
+      {mapOpen ? <VendorMapDialog onClose={() => setMapOpen(false)} /> : null}
       <SampleBanner />
       <ListToolbar list={L} searchPlaceholder="Search name, phone, email, PAN, GSTIN, city or bank">
         <ListFilter list={L} name="kind" label="Type" allLabel="All types" options={KINDS} width={150} />
@@ -66,7 +74,7 @@ export default function OwnersPage() {
                   <TableCell sx={{ minWidth: 120 }}><b>{o.name}</b><div className="small muted">{o.kind}{o.party === 'Co-share' ? <> · <StatusChip label="Co-share" k="info" /></> : null}</div></TableCell>
                   <TableCell className="small"><span style={NW}>{o.phone}</span>{o.whatsapp && o.whatsapp !== o.phone ? <><br /><span style={NW}>WA {o.whatsapp}</span></> : null}<br /><Email v={o.email} /></TableCell>
                   <TableCell className="small" sx={{ minWidth: 120 }}>{o.emergency?.phone ? <>{o.emergency.name || ''}{o.emergency.rel ? ' (' + o.emergency.rel + ')' : ''}<br /><span style={NW}>{o.emergency.phone}</span></> : <span className="muted">Not set</span>}</TableCell>
-                  <TableCell className="mono small">{o.pan || '—'}<br />{o.party === 'Co-share' ? 'No GST (co-share)' : o.gstin || 'GST unregistered'}</TableCell>
+                  <TableCell className="mono small">{o.pan || '—'}<br />{o.party === 'Co-share' ? 'No GST (co-share)' : o.gstin || 'GST unregistered'}{o.vendorCode ? <><br /><span title={`Ledger Trace vendor${o.vendorName ? ': ' + o.vendorName : ''}`}>LT {o.vendorCode}</span></> : null}</TableCell>
                   <TableCell className="small">{o.bankName || o.bank || ''} <span className="mono" style={NW}>{maskAcct(o.acctNo)}</span><br /><BankChip O={o} /></TableCell>
                   <TableCell className="small">{ps.length ? ps.map((p, i) => { const Lp = leaseOf(p.id); return <span key={p.id}>{i ? <br /> : null}{p.name}{Lp && isMulti(Lp) ? <> <span className="muted">({pctLabel(ownerShare(Lp, o.id, 'rent') * 100)})</span></> : null}</span> }) : '—'}</TableCell>
                   <TableCell className="num">{inr(rent)}</TableCell>

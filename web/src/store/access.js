@@ -18,7 +18,7 @@ export const canChange = mod => levelOf(mod) === 'full'
 const EDIT_DRAWER = {
   property: 'properties', lease: 'leases', owner: 'owners', invoice: 'invoices', ticket: 'tickets', exitStart: 'exits',
   skipInsp: 'inspections', req: 'sites', partner: 'sites', depAdj: 'leases', ownerChange: 'leases', opening: 'opening',
-  obPay: 'opening', tdsChallan: 'tds', tdsReturn: 'tds', tdsCert: 'tds', extend: 'leases', user: 'access',
+  obPay: 'opening', tdsChallan: 'tds', tdsReturn: 'tds', tdsCert: 'tds', extend: 'leases', user: 'access', rentGenerate: 'invoices',
 }
 const LABEL = { properties: 'Properties', leases: 'Leases & contracts', owners: 'Owners', invoices: 'Rent & invoices', tickets: 'Repairs & tickets', exits: 'Exits & terminations', inspections: 'Take-over & handover', sites: 'Site scouting', opening: 'Opening balances', tds: 'TDS', access: 'Portal access' }
 

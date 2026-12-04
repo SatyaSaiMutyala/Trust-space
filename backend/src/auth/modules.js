@@ -55,7 +55,7 @@ export function moduleOf(req) {
   if (!a) return null
   if (['auth', 'health', 'provisioning', 'assets'].includes(a)) return null
   if (a === 'users') return 'access'
-  if (a === 'ledgertrace') return 'invoices'
+  if (a === 'ledgertrace') return b === 'vendors' ? 'owners' : 'invoices' // the vendor mapping is part of the owners
   if (a === 'trash') return 'trash'
   if (a === 'ledgers') return 'ledgers'
   if (a === 'rent-roll' || a === 'rent-status') return 'invoices'

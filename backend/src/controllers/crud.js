@@ -21,6 +21,7 @@ import { ok, created } from '../utils/respond.js'
 import { cap, count, named, article } from '../utils/text.js'
 import { newId } from '../utils/ids.js'
 import { scopeFilter, matches } from '../auth/scope.js'
+import { nextOwnerCode } from '../services/ownerCode.js'
 
 const isBlank = v => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
 const fieldLabel = (cfg, f) => (cfg.required || []).find(([k]) => k === f)?.[1] || cfg.labels?.[f] || FIELD_LABELS[f] || f
@@ -30,6 +31,16 @@ function bodyOf(cfg, req) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw badRequest(`Send the ${cfg.singular} as a JSON object.`)
   const { _id, id, ...rest } = b // eslint-disable-line no-unused-vars
   return rest
+}
+
+/** Fields only their own endpoint may set (cfg.serverOnly, e.g. an owner's Ledger Trace vendor code): a generic save
+ *  keeps what is stored, so a stale screen or an owner editing their profile can never change or clear them. */
+function keepServerOnly(cfg, body, existing) {
+  for (const k of cfg.serverOnly || []) {
+    delete body[k]
+    if (existing && existing[k] !== undefined) body[k] = existing[k]
+  }
+  return body
 }
 
 /** Field checks: required (full records only), allowed values, numbers → { field: message } (empty = valid). Also used by the Excel import. */
@@ -160,11 +171,12 @@ export function crudController(cfg) {
 
     async create(req, res) {
       canWrite(req.user)
-      const body = bodyOf(cfg, req)
+      const body = keepServerOnly(cfg, bodyOf(cfg, req), null)
       const id = isBlank(req.body.id) ? newId() : String(req.body.id)
       if (await Model.exists({ _id: id })) throw conflict(`${cap(article(cfg.singular))} with id “${id}” already exists.`)
       if (!inScope({ _id: id, ...body }, await scopeFor(req.user, true))) throw outOfScope()
       // ticket numbers come from the server: a phone only sees its own tickets, so its guess of the next number can be taken
+      if (cfg.path === 'owners') body.vendorCode = await nextOwnerCode() // a new owner's Ledger Trace vendor code (OWN-0001)
       if (SERIAL[cfg.path]) { const f = SERIAL[cfg.path][0]; if (isBlank(body[f]) || await Model.exists({ [f]: body[f] }).setOptions({ withDeleted: true })) body[f] = await nextSerial() }
       await ownerClosedGuard(req.user, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
@@ -179,6 +191,8 @@ export function crudController(cfg) {
       const id = req.params.id
       const body = bodyOf(cfg, req)
       const existing = await Model.findById(id).lean()
+      keepServerOnly(cfg, body, existing)
+      if (!existing && cfg.path === 'owners' && !await Model.exists({ _id: id }).setOptions({ withDeleted: true })) body.vendorCode = await nextOwnerCode()
       // a stale screen saving a record that was deleted meanwhile must not bring it back as a new one
       if (!existing && await Model.exists({ _id: id }).setOptions({ withDeleted: true })) throw new ApiError(409, `This ${cfg.singular} was deleted. Refresh the page; restore it from Trash if it is still needed.`, { code: 'deleted' })
       if (existing && !inScope(existing, await scopeFor(req.user))) throw missing(id)
@@ -207,6 +221,7 @@ export function crudController(cfg) {
       if (!Object.keys(body).length) throw badRequest(`Nothing to update — send the ${cfg.singular} fields to change.`)
       const existing = await Model.findById(id).lean()
       if (!existing || !inScope(existing, await scopeFor(req.user))) throw missing(id)
+      keepServerOnly(cfg, body, existing)
       const scope = await scopeFor(req.user, true)
       if (!inScope(existing, scope)) throw outOfScope()
       ltGuard(existing, body)
