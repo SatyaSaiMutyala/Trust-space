@@ -117,6 +117,17 @@ export function crudController(cfg) {
     const touched = body === null ? ['delete'] : LT_LOCKED.filter(k => body[k] !== undefined && JSON.stringify(body[k]) !== JSON.stringify(existing[k]))
     if (touched.length) throw new ApiError(409, `This invoice is in Ledger Trace as ${existing.lt.ref}. Its approval and payment happen there; the status here follows Ledger Trace.`, { code: 'in_ledgertrace' })
   }
+  /** A lease's termination changes only through the Termination tab, and a closed one locks the lease. */
+  const termGuard = (existing, body) => {
+    if (cfg.path !== 'leases' || !existing) return
+    if (existing.termination?.closed) throw new ApiError(409, `Lease ${existing.ref} is terminated and locked.`, { code: 'locked' })
+    if (body && body.termination !== undefined && JSON.stringify(body.termination) !== JSON.stringify(existing.termination)) throw new ApiError(409, 'Change the termination from the property’s Termination tab.', { code: 'use_termination' })
+  }
+  /** Owners: nothing new or changed for a property whose lease termination is closed — their portal is read-only there. */
+  const ownerClosedGuard = async (user, rec) => {
+    if (user.role !== 'owner' || !rec?.propertyId || cfg.path === 'owners') return
+    if (await models.leases.exists({ propertyId: rec.propertyId, 'termination.closed': true })) throw new ApiError(403, 'This lease is terminated, so nothing more can be raised or changed for this property.', { code: 'terminated' })
+  }
   const canWrite = user => {
     if (cfg.writeRoles && !cfg.writeRoles.includes(user.role)) throw new ApiError(403, `${cap(ROLE_WORDS[user.role] || 'You')} can view ${cfg.plural} but can’t change them.`, { code: 'forbidden' })
   }
@@ -155,6 +166,7 @@ export function crudController(cfg) {
       if (!inScope({ _id: id, ...body }, await scopeFor(req.user, true))) throw outOfScope()
       // ticket numbers come from the server: a phone only sees its own tickets, so its guess of the next number can be taken
       if (SERIAL[cfg.path]) { const f = SERIAL[cfg.path][0]; if (isBlank(body[f]) || await Model.exists({ [f]: body[f] }).setOptions({ withDeleted: true })) body[f] = await nextSerial() }
+      await ownerClosedGuard(req.user, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       const rec = stamp(await derive(cfg, body, null))
       await Model.create({ _id: id, ...rec })
@@ -174,6 +186,8 @@ export function crudController(cfg) {
       if (existing && !inScope(existing, scope)) throw outOfScope()
       if (!inScope({ _id: id, ...body }, scope)) throw outOfScope()
       ltGuard(existing, body)
+      termGuard(existing, body)
+      if (existing) await ownerClosedGuard(req.user, existing)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       const rec = stamp(await derive(cfg, body, existing), existing)
       if (existing) {
@@ -196,6 +210,8 @@ export function crudController(cfg) {
       const scope = await scopeFor(req.user, true)
       if (!inScope(existing, scope)) throw outOfScope()
       ltGuard(existing, body)
+      termGuard(existing, body)
+      if (existing) await ownerClosedGuard(req.user, existing)
       const { _id, ...current } = existing // eslint-disable-line no-unused-vars
       const merged = { ...current, ...body }
       if (!inScope({ _id: id, ...merged }, scope)) throw outOfScope()
@@ -213,6 +229,8 @@ export function crudController(cfg) {
       if (!rec || !inScope(rec, await scopeFor(req.user))) throw missing(id)
       if (!inScope(rec, await scopeFor(req.user, true))) throw outOfScope()
       ltGuard(rec, null)
+      termGuard(rec, null)
+      await ownerClosedGuard(req.user, rec)
       // an owner may withdraw their own invoice only while it is still unchecked
       if (cfg.path === 'invoices' && req.user.role === 'owner' && rec.status !== 'Submitted') throw new ApiError(403, `This invoice has already been ${String(rec.status).toLowerCase()}, so it can’t be withdrawn. Message the facilities team if something is wrong.`, { code: 'forbidden' })
       const blockers = []

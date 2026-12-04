@@ -81,6 +81,7 @@ const WRAP = { whiteSpace: { xs: 'normal', md: 'nowrap' } }
 export default function InvoiceViewDrawer({ d }) {
   useStore()
   const [rej, setRej] = useState(false)
+  const [sending, setSending] = useState(false)
   const ltCfg = useLedgertraceConfigQuery(undefined, { skip: isOwner() }).data?.data
   const i = S.invoices.find(x => x.id === d.id)
   if (!i) return <DrawerLayout title="Invoice"><div className="empty">This invoice was removed.</div></DrawerLayout>
@@ -92,7 +93,7 @@ export default function InvoiceViewDrawer({ d }) {
   const canSendLT = !o && !inLT && !!ltCfg?.on && i.type === 'Rent' && !['Paid', 'Rejected'].includes(i.status) && (!!i.lt?.error || i.period >= ltCfg.from)
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
   if (!inLT && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
-  if (canSendLT) acts.push(<Btn primary key="lt" sx={WRAP} onClick={() => sendToLedgerTrace(i.id)}>{i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)
+  if (canSendLT) acts.push(<Btn primary key="lt" sx={WRAP} disabled={sending} onClick={async () => { setSending(true); try { await sendToLedgerTrace(i.id) } finally { setSending(false) } }}>{sending ? 'Sending…' : i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)
   if (!o && !inLT) {
     if (i.status === 'Submitted') acts.push(<Btn primary key="v" sx={WRAP} onClick={() => invStep(i.id, 'Verified')}>Verify (Accounts Payable)</Btn>)
     if (i.status === 'Verified') acts.push(<Btn primary key="a" sx={WRAP} onClick={() => invStep(i.id, 'Approved')}>Approve for payment (CMD)</Btn>)

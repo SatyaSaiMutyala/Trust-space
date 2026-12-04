@@ -9,7 +9,7 @@
  */
 import mongoose from 'mongoose'
 import { models } from '../models/index.js'
-import { makeCtx, schedRow } from '../../../shared/calc/index.js'
+import { makeCtx, schedRow, terminationStopPeriod } from '../../../shared/calc/index.js'
 import { deriveInvoice } from '../resources/derive.js'
 import { newId } from '../utils/ids.js'
 import { todayIST } from '../controllers/reportContext.js'
@@ -58,6 +58,8 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status } =
   for (const L of leases) {
     const lease = { ...L, id: L._id }
     if (L.exit && L.exit.stage >= 5) { skipped.push({ leaseRef: L.ref, reason: 'Lease terminated' }); continue }
+    const stopAt = terminationStopPeriod(lease) // a closed termination: the final part-month is paid in the settlement
+    if (stopAt && period >= stopAt) { skipped.push({ leaseRef: L.ref, reason: `Terminated — rent settled up to ${lease.termination.summary?.cut || stopAt}` }); continue }
     if (L.exit && L.exit.effective && L.exit.effective < period + '-01') { skipped.push({ leaseRef: L.ref, reason: `Vacated on ${L.exit.effective}` }); continue }
     const row = schedRow(lease, period, ctx)
     if (!row) { skipped.push({ leaseRef: L.ref, reason: 'Month outside the lease term' }); continue }

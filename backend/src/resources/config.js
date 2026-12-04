@@ -34,7 +34,7 @@ export const RESOURCES = [
     filters: { status: {}, type: {}, city: {}, state: {}, ownerId: {}, managedBy: {}, partnerId: {}, branch: {} },
     sort: { name: 1 },
     required: [['name', 'Property name'], ['code', 'Site code'], ['address', 'Address'], ['city', 'City']],
-    enums: { status: ['Pipeline', 'Under fit-out', 'Active', 'Notice served', 'Vacated'] },
+    enums: { status: ['Pipeline', 'Under fit-out', 'Active', 'Notice served', 'Vacated', 'Terminated'] },
     numbers: ['area'],
     refs: { ownerId: 'owners', partnerId: 'partners' },
     unique: [['code']],

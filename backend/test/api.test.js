@@ -1276,3 +1276,67 @@ test('Ledger Trace: rent goes there as it is generated, its status comes back, a
     lt.close()
   }
 })
+
+test('termination: condition from the dates, approvals in order, close only when complete, then rent stops and all is locked', async () => {
+  const L0 = (await call('GET', '/leases/l3')).body.data
+  const staff = (await tokenFor('facilities@trustlab.example')).accessToken
+  const save = (b, t = token) => call('PUT', '/leases/l3/termination', b, t)
+  const approve = (step, t = token) => call('POST', '/leases/l3/termination/approve', { step }, t)
+
+  // raise: mutual agreement, effective inside the lock-in → condition 1
+  let r = await save({ ground: 'mutual', by: 'TDPL', noticeDate: '2026-12-07', eff: '2026-12-31', hand: '2026-12-31', reason: 'Moving the lab to a larger site', amt: { elec: 38450 } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  let T = r.body.data.termination
+  assert.equal(T.summary.type, 1); assert.equal(T.summary.cut, '2026-12-31'); assert.equal(T.status, 'Open')
+  assert.equal((await save({ ground: 'nope' })).status, 400)
+  assert.equal((await save({ eff: '31-12-2026' })).status, 400)
+  // the generic lease save cannot change the termination
+  assert.equal((await call('PATCH', '/leases/l3', { termination: { closed: true } })).status, 409)
+
+  // approvals: in order, CMD only by an administrator; changing the figures clears them
+  assert.match((await approve('bhOps')).body.message, /Waiting for Premises in-charge/)
+  for (const s of ['incharge', 'bhOps']) assert.equal((await approve(s, staff)).status, 200)
+  r = await save({ amt: { elec: 40000 } })
+  assert.match(r.body.message, /Approvals were cleared/)
+  assert.deepEqual(r.body.data.termination.approvals, {})
+  for (const s of ['incharge', 'bhOps', 'bhCom', 'corp', 'ap']) assert.equal((await approve(s, staff)).status, 200, s)
+  assert.equal((await approve('cmd', staff)).status, 403)
+  assert.equal((await approve('cmd')).status, 200)
+
+  // close: refused while anything is open, then done
+  let c = await call('POST', '/leases/l3/termination/close')
+  assert.equal(c.status, 400); assert.match(c.body.message, /Still open:.*cheque details.*handover.*No Due Certificate/)
+  const owners = Object.fromEntries(['o3', 'o8'].map(id => [id, { chq: 'CHQ' + id, chqDate: '2026-12-31', ndc: true }]))
+  r = await save({ owners, checklist: Array(10).fill(true), gate: { agree: true, refund: true } })
+  assert.equal(r.status, 200)
+  assert.equal(Object.keys(r.body.data.termination.approvals).length, 6) // cheques and checklists don't clear approvals
+  c = await call('POST', '/leases/l3/termination/close')
+  assert.equal(c.status, 200, JSON.stringify(c.body)); assert.match(c.body.message, /terminated with effect from 2026-12-31/)
+  T = c.body.data.termination
+  assert.equal(T.closed, true); assert.ok(T.log.some(l => /Termination closed/.test(l.text)))
+
+  // after closing: locked, property terminated, no rent from the cut-off month, owners read-only there
+  assert.equal((await save({ reason: 'x' })).status, 409)
+  assert.equal((await call('DELETE', '/leases/l3/termination')).status, 409)
+  assert.equal((await call('PATCH', '/leases/l3', { notes: 'x' })).status, 409)
+  assert.equal((await call('GET', `/properties/${L0.propertyId}`)).body.data.status, 'Terminated')
+  const gen = await call('POST', '/invoices/generate', { period: '2027-03' })
+  assert.ok(gen.body.data.skipped.some(s => s.leaseRef === L0.ref && /Terminated/.test(s.reason)))
+  assert.ok(!gen.body.data.created.some(x => x.leaseRef === L0.ref))
+  const owner = (await tokenFor('ln.pydi@example.com')).accessToken
+  const t = await call('POST', '/tickets', { no: 'TKT-9900', propertyId: L0.propertyId, title: 'After termination', priority: 'P3' }, owner)
+  assert.equal(t.status, 403); assert.match(t.body.message, /terminated/)
+  assert.equal((await call('GET', '/tickets', null, owner)).status, 200) // still readable
+
+  // a lapse case waits for the cure period's outcome; a withdrawn case is kept in the history
+  const l = '/leases/l2/termination'
+  r = await call('PUT', l, { ground: 'owner', by: 'TDPL', noticeDate: '2026-12-07', eff: '2027-03-31', lapse: { what: 'Structural or major repairs not carried out', defNotice: '2026-11-16', cure: 30, status: 'await' } })
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.ok([4, 6].includes(r.body.data.termination.summary.type))
+  assert.match((await call('POST', l + '/approve', { step: 'incharge' })).body.message, /cure period is over/)
+  r = await call('DELETE', l)
+  assert.equal(r.status, 200)
+  assert.equal(r.body.data.termination, undefined)
+  assert.equal(r.body.data.terminationHistory.at(-1).status, 'Withdrawn')
+  assert.equal((await call('PUT', l, { ground: 'mutual' }, owner)).status, 403) // owners never change a termination
+})

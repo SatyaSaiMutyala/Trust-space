@@ -20,12 +20,14 @@ import TicketTable from '../tickets/TicketTable'
 import LeaseInspections from '../inspections/LeaseInspections'
 import ThreadPanel from '../messages/ThreadPanel'
 import ExitPanel from '../exits/ExitPanel'
+import TerminationPanel from '../termination/TerminationPanel'
+import { levelOf } from '../../store/access'
 import OwnersBlock from '../leases/OwnersBlock'
 import OwnerHomePage from '../ownerPortal/OwnerHomePage'
 import PropertiesPage from './PropertiesPage'
 import { propertyOwners } from './PropertyOwnerRows'
 
-const TABS = [['summary', 'Summary'], ['lease', 'Lease'], ['contracts', 'Contracts'], ['ledger', 'Ledgers'], ['tickets', 'Repairs'], ['inspections', 'Inspections'], ['messages', 'Messages'], ['exit', 'Exit']]
+const TABS = [['summary', 'Summary'], ['lease', 'Lease'], ['contracts', 'Contracts'], ['ledger', 'Ledgers'], ['tickets', 'Repairs'], ['inspections', 'Inspections'], ['messages', 'Messages'], ['exit', 'Exit'], ['termination', 'Termination']]
 
 /** Time left on the lease (to the vacate date once notice is served) as a status chip: { v, k } or null without a live lease. */
 function leaseLeft(L) {
@@ -163,6 +165,7 @@ export default function PropertyDetailPage() {
   if (tab === 'messages') body = <ThreadPanel pid={P.id} />
   if (tab === 'inspections') body = L ? <LeaseInspections L={L} /> : <Empty panel>No lease — inspections are recorded against a lease.</Empty>
   if (tab === 'exit') body = L ? <ExitPanel L={L} /> : <Empty panel>No lease to exit.</Empty>
+  if (tab === 'termination' && (isOwner() || levelOf('exits') !== 'none')) body = L ? <TerminationPanel key={L.id} L={L} /> : <Empty panel>No lease to terminate.</Empty>
   return (
     <>
       <div><Btn ghost sm onClick={() => go(o ? 'o-home' : 'properties')}>← All properties</Btn></div>
@@ -182,7 +185,7 @@ export default function PropertyDetailPage() {
       />
       <SampleBanner />
       <Tabs value={TABS.some(([k]) => k === tab) ? tab : false} onChange={(e, v) => { UI.tab = v; emit() }} variant="scrollable" scrollButtons={false} sx={TABS_SX}>
-        {TABS.map(([k, l]) => <Tab key={k} value={k} disableRipple label={k === 'tickets' && openTickets ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{l}<Badge n={openTickets} hot /></span> : l} />)}
+        {TABS.filter(([k]) => k !== 'termination' || isOwner() || levelOf('exits') !== 'none').map(([k, l]) => <Tab key={k} value={k} disableRipple label={k === 'tickets' && openTickets ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{l}<Badge n={openTickets} hot /></span> : l} />)}
       </Tabs>
       {body}
     </>

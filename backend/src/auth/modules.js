@@ -68,6 +68,7 @@ export function moduleOf(req) {
     if (b === 'deposit-requests') return 'leases'
     return null
   }
+  if (a === 'leases' && c === 'termination') return 'exits'
   if (a === 'leases' && !read && !c) {
     // one record, many screens: exits and opening balances are saved on the lease
     const keys = Object.keys(req.body || {})

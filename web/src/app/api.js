@@ -87,6 +87,13 @@ export const api = createApi({
     trashDestroy: b.mutation({ query: ({ resource, id }) => ({ url: `/trash/${resource}/${encodeURIComponent(id)}`, method: 'DELETE' }), invalidatesTags: [{ type: 'List', id: 'trash' }] }),
     trashEmpty: b.mutation({ query: () => ({ url: '/trash', method: 'DELETE' }), invalidatesTags: [{ type: 'List', id: 'trash' }] }),
     /** POST /invoices/generate — this month's rent invoices for every owner of every active lease (idempotent). */
+    /* one record straight from the API (a mutation so it is never served from the cache) */
+    getRecord: b.mutation({ query: ({ resource, id }) => ({ url: `/${resource}/${encodeURIComponent(id)}`, method: 'GET' }) }),
+    /* the property's Termination tab (backend controllers/termination.js) */
+    terminationSave: b.mutation({ query: ({ id, body }) => ({ url: `/leases/${encodeURIComponent(id)}/termination`, method: 'PUT', body }) }),
+    terminationApprove: b.mutation({ query: ({ id, step }) => ({ url: `/leases/${encodeURIComponent(id)}/termination/approve`, method: 'POST', body: { step } }) }),
+    terminationClose: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination/close`, method: 'POST', body: {} }) }),
+    terminationWithdraw: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination`, method: 'DELETE' }) }),
     ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
     ledgertraceSend: b.mutation({ query: id => ({ url: `/ledgertrace/send/${encodeURIComponent(id)}`, method: 'POST', body: {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     invoicesGenerate: b.mutation({ query: (body = {}) => ({ url: '/invoices/generate', method: 'POST', body }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),

@@ -47,7 +47,7 @@ export default function OwnerFormDrawer({ d }) {
           <TextInput id="ow-ph" name="phone" label="Mobile (primary)" defaultValue={O.phone} {...tel} required placeholder="+91 98480 11223" />
           <TextInput id="ow-ph2" name="phone2" label="Alternate phone" defaultValue={O.phone2} {...tel} />
           <TextInput id="ow-wa" name="whatsapp" label="WhatsApp number" defaultValue={O.whatsapp} {...tel} placeholder="Same as mobile if blank" />
-          <TextInput id="ow-em" name="email" label="Email" type="email" defaultValue={O.email} required />
+          <TextInput id="ow-em" name="email" label="Email (optional)" type="email" defaultValue={O.email} />
           <TextInput id="ow-em2" name="email2" label="Alternate email (accounts / CA)" type="email" defaultValue={O.email2} />
           <SelectInput id="ow-pc" name="prefContact" label="Preferred contact" defaultValue={O.prefContact} options={['WhatsApp', 'Phone call', 'Email', 'SMS']} />
           <SelectInput id="ow-lang" name="lang" label="Preferred language" defaultValue={O.lang} options={['English', 'Telugu', 'Hindi', 'Tamil', 'Kannada', 'Other']} />

@@ -89,6 +89,12 @@ async function saveNow(col, obj, quiet) {
   }
   return obj
 }
+/** Put a record the API just returned into the store (the open drawer or tab re-renders with it). */
+export const takeRecord = (col, rec) => { if (rec && rec.id) dispatch(recordReplaced({ col, rec })) }
+/** Fetch one record again and put it into the store — works while a drawer is open, unlike the full refresh. */
+export async function refreshRecord(col, id) {
+  try { const res = await callApi('getRecord', { resource: col, id }); takeRecord(col, res.data) } catch { /* the full refresh catches up later */ }
+}
 /** Delete a record (DELETE /api/<col>/:id); restored if the API refuses. */
 export async function remove(col, id) {
   const prev = getState().entities[col].entities[id]

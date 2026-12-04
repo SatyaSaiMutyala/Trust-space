@@ -31,7 +31,7 @@ export const SHEETS = {
       { key: 'pan', label: 'PAN', upper: true, width: 14, note: 'ABCDE1234F. Used to link the owner to properties and leases and to avoid duplicates.' },
       { key: 'gstin', label: 'GSTIN', upper: true, width: 18, note: 'Leave blank if the owner is not GST registered (rent is then paid under RCM).' },
       { key: 'phone', label: 'Mobile', required: true, width: 16, note: 'e.g. +91 98480 11223' },
-      { key: 'email', label: 'Email', required: true, width: 28 },
+      { key: 'email', label: 'Email', width: 28, note: 'Optional.' },
       { key: 'addrLine', label: 'Address', required: true, width: 36, note: 'Residential / billing address (street, locality).' },
       { key: 'addrCity', label: 'City', width: 14 },
       { key: 'addrState', label: 'State', width: 14 },

@@ -249,6 +249,7 @@ export const noticeByLessor = L => addMonths(L.end, -noticeLessor(L))
 export function leaseState(L, today) {
   if (!L) return 'No lease'
   if (L.status === 'Draft') return 'Draft'
+  if (L.termination && L.termination.closed) return 'Terminated'
   const x = L.exit || {}
   if (x.stage >= 5) return 'Terminated'
   if (x.noticeDate) return 'Notice period'
