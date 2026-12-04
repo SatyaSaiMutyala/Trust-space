@@ -102,7 +102,7 @@ export default function InvoiceViewDrawer({ d }) {
   return (
     <DrawerLayout
       title={`${i.voucher ? 'Rent payment' : i.type} · ${i.number}`}
-      sub={<>{P?.name || ''} · {perLabel(i.period)} · <StatusChip label={st} /></>}
+      sub={<>{P?.name || ''} · {perLabel(i.period)}{!o && O ? <> · {O.name}{O.vendorCode ? <> · Vendor code <span className="mono">{O.vendorCode}</span></> : ' · no vendor code'}</> : null} · <StatusChip label={st} /></>}
       footer={<>
         <Btn onClick={() => dlInvoice(i.id)}>{i.voucher ? 'Download voucher' : 'Download invoice'}</Btn>
         {acts}

@@ -30,14 +30,32 @@ router.post('/generate', ...staffOnly, async (req, res) => {
     if (!Array.isArray(b.leaseIds) || !b.leaseIds.length) throw badRequest('Choose at least one lease, or leave the list out for every lease.')
     leaseIds = [...new Set(b.leaseIds.map(String))].slice(0, 1000)
   }
-  if (periods.length <= 1 && !leaseIds) { // one month for everyone: the original behaviour and wording
+  // owners: { ownerIds: [...] } for chosen ones; missing = every owner
+  let ownerIds
+  if (b.ownerIds !== undefined) {
+    if (!Array.isArray(b.ownerIds) || !b.ownerIds.length) throw badRequest('Choose at least one owner, or leave the list out for every owner.')
+    ownerIds = [...new Set(b.ownerIds.map(String))].slice(0, 1000)
+  }
+  // invoice dates: { dates: { '2026-12': '2026-12-05' } } — any real date, earlier ones too; missing = the 1st of the month
+  const dates = {}
+  if (b.dates !== undefined) {
+    if (!b.dates || typeof b.dates !== 'object' || Array.isArray(b.dates)) throw badRequest('Send the invoice dates as { "2026-12": "2026-12-05" }.')
+    for (const [p, d] of Object.entries(b.dates)) {
+      if (!periods.includes(p)) continue
+      const v = String(d || '')
+      if (!v) continue
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z')) || new Date(v + 'T00:00:00Z').toISOString().slice(0, 10) !== v) throw badRequest(`“${v}” is not a date (YYYY-MM-DD).`, { dates: 'Use YYYY-MM-DD' })
+      dates[p] = v
+    }
+  }
+  if (periods.length <= 1 && !leaseIds && !ownerIds && !Object.keys(dates).length) { // one month for everyone: the original behaviour and wording
     const r = await generateRentInvoices({ period: periods[0], by: req.user.name || req.user.email })
     const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${perLabel(r.period)}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${perLabel(r.period)} — ${r.skipped.length ? 'every lease is already invoiced or not due' : 'no active leases'}.`
     return ok(res, msg, r)
   }
-  const r = await generateRentFor({ periods: periods.length ? periods : [now], leaseIds, by: req.user.name || req.user.email })
+  const r = await generateRentFor({ periods: periods.length ? periods : [now], leaseIds, ownerIds, dates, by: req.user.name || req.user.email })
   const months = r.periods.map(perLabel).join(', ')
-  const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${months}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${months} — ${r.skipped.length ? 'every chosen lease is already invoiced or not due' : 'no active leases'}.`
+  const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${months}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${months} — ${r.skipped.length ? 'everything chosen is already invoiced or not due' : 'no active leases'}.`
   return ok(res, msg, r)
 })
 

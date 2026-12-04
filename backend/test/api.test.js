@@ -1437,6 +1437,16 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   assert.match(early.body.data.skipped[0].reason, /Lease starts/)
   // validation
   assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-13'] })).status, 400)
+  // chosen owners and the invoice date per month (earlier dates allowed)
+  const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
+  const byOwner = await call('POST', '/invoices/generate', { periods: ['2027-10', '2027-11'], ownerIds: [sr.id], dates: { '2027-10': '2027-09-20' } })
+  assert.equal(byOwner.status, 200, JSON.stringify(byOwner.body))
+  assert.ok(byOwner.body.data.created.length >= 2)
+  assert.ok(byOwner.body.data.created.every(c => c.owner === sr.name))
+  assert.ok(byOwner.body.data.created.filter(c => c.period === '2027-10').every(c => c.date === '2027-09-20'))
+  assert.ok(byOwner.body.data.created.filter(c => c.period === '2027-11').every(c => c.date === '2027-11-01'))
+  assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-10'], dates: { '2027-10': '2027-02-30' } })).status, 400)
+  assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-10'], ownerIds: [] })).status, 400)
   assert.equal((await call('POST', '/invoices/generate', { leaseIds: [] })).status, 400)
   assert.equal(typeof runIfDue, 'function')
 })
