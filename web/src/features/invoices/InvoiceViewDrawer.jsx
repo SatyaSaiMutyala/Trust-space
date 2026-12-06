@@ -11,7 +11,7 @@ import { Btn, Panel, Cols } from '../../components/ui/Layout'
 import { StatusChip, Timeline, ConfirmButton } from '../../components/ui/Status'
 import { PhotoStrip } from '../../components/ui/Media'
 import { FormGrid, Cell, TextInput } from '../../components/form/Fields'
-import { invStep, dlInvoice, rejectInvoice, payInvoice, sendToLedgerTrace } from './actions'
+import { invStep, dlInvoice, rejectInvoice, payInvoice, sendToLedgerTrace, syncFromLedgerTrace } from './actions'
 import { useLedgertraceConfigQuery } from '../../app/api'
 
 /** The invoice as a printable document (prototype invDoc). */
@@ -78,10 +78,65 @@ function PayForm({ i, L }) {
 /* Long footer labels may wrap on phones instead of overflowing the half-width button. */
 const WRAP = { whiteSpace: { xs: 'normal', md: 'nowrap' } }
 
+const money = v => (v || v === 0 ? inr(v) : '—')
+const diff = (a, b) => Math.abs((+a || 0) - (+b || 0)) > 1
+
+/** Several Ledger Trace documents for the owner and month: pick the one for this invoice. */
+function LtChoose({ docs, i, busy, onPick, onClose }) {
+  return (
+    <Panel title={<h3>Choose the Ledger Trace document</h3>} sub={`${docs.length} documents for this owner and month. This invoice: net ${inr(i.net)}.`} sx={{ mb: 2 }}>
+      <table className="tbl" style={{ width: '100%' }}>
+        <thead><tr><th>Ledger Trace</th><th>Invoice no.</th><th>Period</th><th>Date</th><th style={{ textAlign: 'right' }}>Net</th><th>Stage</th><th /></tr></thead>
+        <tbody>{docs.map(d => (
+          <tr key={d.ref}><td className="mono">{d.ref}</td><td>{d.supplierRef || '—'}</td><td>{d.period || '—'}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(d.invDate)}</td>
+            <td style={{ textAlign: 'right', color: diff(d.net, i.net) ? undefined : 'var(--ok, #1d7a3e)', fontWeight: diff(d.net, i.net) ? 400 : 700 }}>{inr(d.net)}</td><td>{d.stageLabel}</td>
+            <td><Btn sm disabled={busy} onClick={() => onPick(d.ref)}>Use this</Btn></td></tr>
+        ))}</tbody>
+      </table>
+      <Box sx={{ mt: 1 }}><Btn sm ghost onClick={onClose}>Cancel</Btn></Box>
+    </Panel>
+  )
+}
+
+/** What Ledger Trace holds for this invoice (copied at the last sync). */
+function LtDoc({ d, i }) {
+  const row = (l, v, here) => <tr><td className="muted">{l}</td><td style={{ textAlign: 'right' }}>{v}</td>{here !== undefined ? <td style={{ textAlign: 'right' }} className={here ? 'small' : 'small muted'}>{here || ''}</td> : <td />}</tr>
+  return (
+    <Panel title={<h3>Ledger Trace {d.ref}</h3>} sub={`${d.vendor || ''}${d.category ? ' · ' + d.category : ''} · ${d.stageLabel}${d.supplierRef ? ' · invoice no. ' + d.supplierRef : ''}`} sx={{ mb: 2 }}>
+      <Cols n={2}>
+        <table className="tbl" style={{ width: '100%' }}>
+          <thead><tr><th /><th style={{ textAlign: 'right' }}>Ledger Trace</th><th style={{ textAlign: 'right' }}>Here</th></tr></thead>
+          <tbody>
+            {row('Period', d.period || '—', perLabel(i.period))}
+            {row('Invoice date', fmtD(d.invDate), fmtD(i.date))}
+            {row('Base', money(d.base), diff(d.base, i.base) ? inr(i.base) : 'same')}
+            {row(`GST${d.gstRate ? ` ${d.gstRate}%` : ''}`, money(d.gst), diff(d.gst, i.gst) ? inr(i.gst || 0) : 'same')}
+            {row('TDS', money(d.tds), diff(d.tds, i.tds) ? inr(i.tds || 0) : 'same')}
+            {row('Net payable', <b>{money(d.net)}</b>, diff(d.net, i.net) ? <span style={{ color: 'var(--bad)' }}>{inr(i.net)}</span> : 'same')}
+            {row('Paid', money(d.paidAmount))}
+            {d.balance ? row('Balance', money(d.balance)) : null}
+          </tbody>
+        </table>
+        <div>
+          <div className="small muted" style={{ marginBottom: 6 }}>Payments</div>
+          {(d.payments || []).length ? (
+            <table className="tbl" style={{ width: '100%' }}>
+              <thead><tr><th>Date</th><th style={{ textAlign: 'right' }}>Amount</th><th>Mode</th><th>UTR / ref.</th></tr></thead>
+              <tbody>{d.payments.map((p, k) => <tr key={k}><td style={{ whiteSpace: 'nowrap' }}>{fmtD(p.date)}</td><td style={{ textAlign: 'right' }}>{inr(p.amount)}</td><td>{p.mode}{p.bank ? ` · ${p.bank}` : ''}</td><td className="mono small">{p.utr || p.chq || '—'}</td></tr>)}</tbody>
+            </table>
+          ) : <span className="muted small">No payment yet.</span>}
+        </div>
+      </Cols>
+    </Panel>
+  )
+}
+
 export default function InvoiceViewDrawer({ d }) {
   useStore()
   const [rej, setRej] = useState(false)
   const [sending, setSending] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [choose, setChoose] = useState(null) // Ledger Trace documents to pick from when several match
   const ltCfg = useLedgertraceConfigQuery(undefined, { skip: isOwner() }).data?.data
   const i = S.invoices.find(x => x.id === d.id)
   if (!i) return <DrawerLayout title="Invoice"><div className="empty">This invoice was removed.</div></DrawerLayout>
@@ -93,7 +148,11 @@ export default function InvoiceViewDrawer({ d }) {
   const canSendLT = !o && !inLT && !!ltCfg?.on && i.type === 'Rent' && !['Paid', 'Rejected'].includes(i.status) && (!!i.lt?.error || i.period >= ltCfg.from)
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
   if (!inLT && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
-  if (canSendLT) acts.push(<Btn primary key="lt" sx={WRAP} disabled={sending} onClick={async () => { setSending(true); try { await sendToLedgerTrace(i.id) } finally { setSending(false) } }}>{sending ? 'Sending…' : i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)
+  // Sync: a month handled in Ledger Trace by hand (before the go-live month), or one synced before (to refresh it)
+  const canSyncLT = !o && !!ltCfg?.on && i.status !== 'Rejected' && (!!i.lt?.synced || (!inLT && i.period < ltCfg.from))
+  const sync = async ref => { setSyncing(true); try { const c = await syncFromLedgerTrace(i.id, ref); setChoose(c) } finally { setSyncing(false) } }
+  if (canSyncLT) acts.push(<Btn primary={!i.lt?.synced} key="sync" sx={WRAP} disabled={syncing} onClick={() => sync()}>{syncing ? 'Syncing…' : i.lt?.synced ? 'Sync again' : 'Sync from Ledger Trace'}</Btn>)
+  if (canSendLT && !canSyncLT) acts.push(<Btn primary key="lt" sx={WRAP} disabled={sending} onClick={async () => { setSending(true); try { await sendToLedgerTrace(i.id) } finally { setSending(false) } }}>{sending ? 'Sending…' : i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)
   if (!o && !inLT) {
     if (i.status === 'Submitted') acts.push(<Btn primary key="v" sx={WRAP} onClick={() => invStep(i.id, 'Verified')}>Verify (Accounts Payable)</Btn>)
     if (i.status === 'Verified') acts.push(<Btn primary key="a" sx={WRAP} onClick={() => invStep(i.id, 'Approved')}>Approve for payment (CMD)</Btn>)
@@ -108,8 +167,11 @@ export default function InvoiceViewDrawer({ d }) {
         {acts}
         {!inLT && (!o || i.status === 'Submitted') ? <ConfirmButton onConfirm={() => { closeDrawer(); remove('invoices', i.id) }} /> : null}
       </>}>
-      {inLT ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In Ledger Trace as {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''}. Approval and payment happen there; this invoice updates on its own.</Box>
+      {inLT && i.lt.synced ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>Synced with Ledger Trace {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''} · {fmtD(i.lt.syncedAt)}. Press “Sync again” for its latest state.</Box>
+        : inLT ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In Ledger Trace as {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''}. Approval and payment happen there; this invoice updates on its own.</Box>
         : i.lt?.error ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #F4B9B2', bgcolor: '#FDECEA', color: '#B42318', fontSize: 13.5 }}><b>Not sent to Ledger Trace.</b> {i.lt.error} Use “Send again to Ledger Trace”.</Box> : null}
+      {choose ? <LtChoose docs={choose} i={i} busy={syncing} onPick={ref => sync(ref)} onClose={() => setChoose(null)} /> : null}
+      {i.lt?.doc ? <LtDoc d={i.lt.doc} i={i} /> : null}
       <InvDoc i={i} P={P} O={O} L={L} />
       <Cols n={2}>
         <Panel title={<h3>Workflow</h3>}>

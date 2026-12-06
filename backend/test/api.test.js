@@ -1349,6 +1349,66 @@ test('Ledger Trace vendors: owners are mapped to vendor codes, rent is sent with
   }
 })
 
+test('Sync from Ledger Trace: an old month raised here takes the paid document there by vendor code and month', async () => {
+  const http = await import('node:http')
+  const { env } = await import('../src/config/env.js')
+  const doc = (ref, net, extra = {}) => ({ ref, stage: 9, stageLabel: 'Paid', status: 'Paid', vendor: 'K Srinivasa Rao', category: 'Rent', period: 'Jun 2025', invDate: '2025-06-01', base: net, gst: 0, total: net, tds: 0, net, paidAmount: net, paidOn: '2025-06-09', utr: `UTR-${ref}`, mode: 'NEFT', payments: [{ date: '2025-06-09', amount: net, mode: 'NEFT', utr: `UTR-${ref}` }], linkedTo: '', ...extra })
+  let docs = []; const asked = []
+  const lt = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x'); asked.push(Object.fromEntries(u.searchParams))
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    if (u.pathname === '/api/truspace/vendors/') return res.end(JSON.stringify({ ok: true, vendors: [{ code: 'VEN-0042', name: 'K Srinivasa Rao' }] }))
+    const ref = u.searchParams.get('ref')
+    res.end(JSON.stringify({ ok: true, docs: ref ? docs.filter(d => d.ref === ref) : docs }))
+  })
+  await new Promise(r => lt.listen(0, r))
+  const saved = { ...env.ledgertrace }
+  Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'lt-intake-key', from: '2099-01' })
+  try {
+    const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
+    const gen = await call('POST', '/invoices/generate', { periods: ['2025-06'], ownerIds: [sr.id] })
+    const inv = gen.body.data.created[0]; assert.ok(inv, JSON.stringify(gen.body))
+    // no vendor code yet
+    await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } })
+    assert.match((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.message, /no vendor code/)
+    assert.equal((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-0042' } })).status, 200)
+    // nothing there
+    assert.match((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.message, /Nothing in Ledger Trace/)
+    // two documents, neither matching the amount: choose
+    docs = [doc('COS-2025-011', 1), doc('COS-2025-012', 2)]
+    const ch = await call('POST', `/ledgertrace/sync/${inv.id}`)
+    assert.equal(ch.status, 200); assert.equal(ch.body.data.choose.length, 2)
+    assert.equal((await call('GET', `/invoices/${inv.id}`)).body.data.status !== 'Paid', true)
+    // one with our amount is taken on its own
+    docs = [doc('COS-2025-011', 1), doc('COS-2025-013', inv.net)]
+    const okr = await call('POST', `/ledgertrace/sync/${inv.id}`)
+    assert.equal(okr.status, 200, JSON.stringify(okr.body)); assert.equal(okr.body.data.ref, 'COS-2025-013')
+    assert.deepEqual(asked.at(-1), { vendor: 'VEN-0042', period: '2025-06' })
+    const I = (await call('GET', `/invoices/${inv.id}`)).body.data
+    assert.equal(I.status, 'Paid'); assert.equal(I.utr, 'UTR-COS-2025-013'); assert.equal(I.paidDate, '2025-06-09')
+    assert.equal(I.lt.ref, 'COS-2025-013'); assert.equal(I.lt.synced, true); assert.equal(I.lt.doc.net, inv.net)
+    assert.ok(I.log.some(l => /Synced from Ledger Trace COS-2025-013/.test(l.text)))
+    // again: asks by its own reference
+    await call('POST', `/ledgertrace/sync/${inv.id}`)
+    assert.equal(asked.at(-1).ref, 'COS-2025-013')
+    // locked like any invoice in Ledger Trace
+    assert.equal((await call('PATCH', `/invoices/${inv.id}`, { base: 1 })).status, 409)
+    // a second invoice can never take the same document; the month sync reports each
+    const other = await call('PUT', '/invoices/sync-other', { number: 'SR/25-26/099', propertyId: I.propertyId, leaseId: I.leaseId, ownerId: sr.id, type: 'Rent', period: '2025-06', date: '2025-06-01', base: 1000 })
+    assert.ok([200, 201].includes(other.status), JSON.stringify(other.body))
+    docs = [doc('COS-2025-013', inv.net)]
+    assert.match((await call('POST', '/ledgertrace/sync/sync-other')).body.message, /already linked to another invoice/)
+    const month = await call('POST', '/ledgertrace/sync', { period: '2025-06' })
+    assert.equal(month.status, 200); assert.equal(month.body.data.synced, 1); assert.equal(month.body.data.failed, 1)
+    // staff only
+    const owner = (await tokenFor('sr.kondapalli@example.com')).accessToken
+    assert.equal((await call('POST', `/ledgertrace/sync/${inv.id}`, {}, owner)).status, 403)
+  } finally {
+    Object.assign(env.ledgertrace, saved)
+    lt.close()
+  }
+})
+
 test('termination: condition from the dates, approvals in order, close only when complete, then rent stops and all is locked', async () => {
   const L0 = (await call('GET', '/leases/l3')).body.data
   const staff = (await tokenFor('facilities@trustlab.example')).accessToken

@@ -148,3 +148,79 @@ export async function applyStatus(b) {
   if (inv.status !== fresh.status) notify.afterSave('invoices', { ...inv, id: inv._id }, { ...fresh, id: fresh._id }, SYSTEM)
   return fresh
 }
+
+/* ---------- Sync from Ledger Trace: an invoice raised here for a month already handled there by hand ----------
+ * Ledger Trace is asked for the owner's document of that month by the owner's vendor code (read-only there:
+ * GET /api/truspace/rent-lookup/). The one found is linked to the invoice (lt.ref) and its stage, payments and
+ * figures are copied here (lt.doc); the status follows it (Paid with the UTR and date). Several documents for the
+ * month: the one whose amount matches; none clear → the caller is asked to choose. A document already linked to
+ * another invoice here is never used twice. Pressing Sync again refreshes it. */
+const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1
+
+async function ltLookup(params) {
+  const url = env.ledgertrace.url.replace(/\/+$/, '') + '/api/truspace/rent-lookup/?' + new URLSearchParams(params)
+  let res
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/json', 'X-Api-Key': env.ledgertrace.apiKey }, signal: AbortSignal.timeout(env.ledgertrace.timeoutMs) })
+  } catch (e) {
+    throw new Error(e.name === 'TimeoutError' ? 'Ledger Trace did not answer in time.' : 'Ledger Trace could not be reached.')
+  }
+  let j = {}; try { j = await res.json() } catch { /* not json */ }
+  if (res.status === 404 && !j.error) throw new Error('This Ledger Trace cannot look invoices up yet — update Ledger Trace first.')
+  if (!res.ok || !j.ok) throw new Error(j.error || `Ledger Trace answered HTTP ${res.status}`)
+  return j.docs || []
+}
+
+/** Returns { ok: true, ref, status, message } | { ok: false, choose: [docs], message } | { ok: false, message }. */
+export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
+  if (!ledgerTraceOn()) return { ok: false, message: 'Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).' }
+  const inv = await models.invoices.findById(id).lean()
+  if (!inv) return { ok: false, message: 'Invoice not found.' }
+  if (inv.status === 'Rejected') return { ok: false, message: 'A rejected invoice is not synced.' }
+  const O = await models.owners.findById(inv.ownerId).lean()
+  if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code. Map them first (Owners → Map Ledger Trace vendors).` }
+  const want = ref || inv.lt?.ref || ''
+  let docs
+  try { docs = await ltLookup({ vendor: O.vendorCode, period: inv.period, ...(want ? { ref: want } : {}) }) } catch (e) { return { ok: false, message: e.message } }
+  // never one document for two invoices here
+  const used = new Set((await models.invoices.find({ _id: { $ne: inv._id }, 'lt.ref': { $in: docs.map(d => d.ref) } }, { 'lt.ref': 1 }).lean()).map(x => x.lt.ref))
+  const free = docs.filter(d => !used.has(d.ref) && (!d.linkedTo || d.linkedTo === inv._id))
+  const label = `${O.name} (${O.vendorCode}), ${perLabel(inv.period)}`
+  if (!free.length) return { ok: false, message: docs.length ? `The Ledger Trace document for ${label} is already linked to another invoice here.` : want ? `${want} was not found in Ledger Trace for ${label}.` : `Nothing in Ledger Trace for ${label}.` }
+  let d = free.length === 1 ? free[0] : null
+  if (!d) { const m = free.filter(x => near(x.net, inv.net) || near(x.total, inv.total) || near(x.base, inv.base)); if (m.length === 1) d = m[0] }
+  if (!d) return { ok: false, choose: free, message: `${free.length} documents in Ledger Trace for ${label} — choose the one for ${inv.number}.` }
+
+  const at = new Date().toISOString()
+  const keepPaid = inv.status === 'Paid' && d.status !== 'Paid' // never undo a payment recorded here
+  const status = keepPaid ? 'Paid' : d.status
+  const set = { status, lt: { ref: d.ref, stage: d.stage, label: d.stageLabel, synced: true, syncedAt: at, by, doc: d }, updatedAt: at }
+  if (d.status === 'Paid') {
+    const last = d.payments.at(-1) || {}
+    set.paidDate = d.paidOn || last.date || ''
+    set.utr = d.utr || last.utr || ''
+    set.paidAmount = d.paidAmount
+    set.payMode = d.mode || last.mode || ''
+    set.paidBy = 'Bank'
+  }
+  const text = `Synced from Ledger Trace ${d.ref}: ${d.stageLabel}${d.status === 'Paid' ? ` · paid ${d.paidOn || ''}${set.utr ? ` · UTR ${set.utr}` : ''}` : ''}${!near(d.net, inv.net) ? ` · Ledger Trace net ₹${d.net} (here ₹${inv.net})` : ''}`
+  await models.invoices.updateOne({ _id: inv._id }, { $set: set, $push: { log: { at, by, text } } })
+  const fresh = await models.invoices.findById(inv._id).lean()
+  notify.afterSave('invoices', { ...inv, id: inv._id }, { ...fresh, id: fresh._id }, SYSTEM)
+  return { ok: true, ref: d.ref, status, message: `${inv.number} synced with Ledger Trace ${d.ref} — ${status}${d.status === 'Paid' && set.utr ? `, UTR ${set.utr}` : ''}.` }
+}
+
+/** Sync every invoice of a month (owners with a vendor code; chosen owners only when ownerIds is given). */
+export async function syncMonthFromLedgerTrace(period, by, { ownerIds, type = 'Rent' } = {}) {
+  const owners = await models.owners.find({ vendorCode: { $nin: [null, ''] }, ...(ownerIds ? { _id: { $in: ownerIds } } : {}) }, { _id: 1 }).lean()
+  const invs = await models.invoices.find({ period, type, status: { $ne: 'Rejected' }, ownerId: { $in: owners.map(o => o._id) } }, { number: 1 }).sort({ number: 1 }).lean()
+  const rows = []
+  for (const i of invs) {
+    const r = await syncFromLedgerTrace(i._id, by)
+    rows.push({ id: i._id, number: i.number, ok: r.ok, choose: !!r.choose, message: r.message })
+    if (!r.ok && /could not be reached|did not answer|update Ledger Trace/.test(r.message)) break // Ledger Trace down: stop
+  }
+  const coded = new Set(owners.map(o => o._id))
+  const without = await models.invoices.countDocuments({ period, type, status: { $ne: 'Rejected' }, ownerId: ownerIds ? { $in: ownerIds.filter(id => !coded.has(id)) } : { $nin: [...coded] } })
+  return { period, rows, synced: rows.filter(r => r.ok).length, choose: rows.filter(r => r.choose).length, failed: rows.filter(r => !r.ok && !r.choose).length, noCode: without }
+}

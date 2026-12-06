@@ -68,3 +68,15 @@ export async function sendToLedgerTrace(id) {
   try { const r = await callApi('ledgertraceSend', id); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
   await refreshRecord('invoices', id) // the open drawer shows "In Ledger Trace" (or why not) at once
 }
+
+/** Sync one invoice from Ledger Trace (owner's vendor code + month). Returns the documents to choose from when
+ *  several match, else null. ref = the one chosen. */
+export async function syncFromLedgerTrace(id, ref) {
+  let choose = null
+  try {
+    const r = await callApi('ledgertraceSync', { id, ref })
+    if (r.data?.choose) { choose = r.data.choose; toast(r.message, 'info') } else toast(r.message, 'success')
+  } catch (e) { toast(e.message, 'error') }
+  await refreshRecord('invoices', id)
+  return choose
+}

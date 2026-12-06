@@ -18,6 +18,7 @@ import InvoiceTable from './InvoiceTable'
 import { meIsCoShare } from '../../domain/lease'
 import ComboFilter from './ComboFilter'
 import { exportCsv } from './actions'
+import { useLedgertraceConfigQuery } from '../../app/api'
 
 const NONE = { status: '', overdue: '', open: '' }
 const STATUS = [
@@ -31,6 +32,7 @@ export default function InvoicesPage() {
   useStore()
   const L = useServerList('invoices', 'invoices', { defaults: { limit: 10 } })
   const o = isOwner()
+  const ltOn = !!useLedgertraceConfigQuery(undefined, { skip: o }).data?.data?.on
   return (
     <>
       <PageHead
@@ -38,7 +40,7 @@ export default function InvoicesPage() {
         sub={o ? (meIsCoShare() ? 'Your share of the rent is generated as a payment each month, with TDS on your PAN. Track approval and payment here.' : 'Raise rent, electricity and maintenance invoices to TrustLab, or upload your own. Track verification and payment here.') : 'Owner invoices move from Submitted → Verified by Accounts Payable → Approved by CMD → Paid. TDS and RCM are calculated from each lease.'}
         actions={<>
           <Btn onClick={exportCsv}>Download statement (CSV)</Btn>
-          {o ? (meIsCoShare() ? null : <><Btn onClick={() => newInvoice({ mode: 'upload' })}>Upload invoice</Btn><Btn primary onClick={() => newInvoice()}>Generate invoice</Btn></>) : <><Btn onClick={() => openDrawer({ kind: 'rentGenerate' })} title="Rent is generated on the 1st of every month on its own. Use this for a missed month, several months, or chosen leases.">Generate rent</Btn><Btn primary onClick={() => newInvoice()}>Record owner invoice</Btn></>}
+          {o ? (meIsCoShare() ? null : <><Btn onClick={() => newInvoice({ mode: 'upload' })}>Upload invoice</Btn><Btn primary onClick={() => newInvoice()}>Generate invoice</Btn></>) : <>{ltOn ? <Btn onClick={() => openDrawer({ kind: 'ltSync' })} title="Months handled in Ledger Trace by hand: take each invoice's status, payment and UTR from there, by the owner's vendor code.">Sync from Ledger Trace</Btn> : null}<Btn onClick={() => openDrawer({ kind: 'rentGenerate' })} title="Rent is generated on the 1st of every month on its own. Use this for a missed month, several months, or chosen leases.">Generate rent</Btn><Btn primary onClick={() => newInvoice()}>Record owner invoice</Btn></>}
         </>}
       />
       <SampleBanner />

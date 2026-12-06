@@ -5,11 +5,14 @@
  *   GET  /api/ledgertrace/vendors       staff and admin — Ledger Trace's suppliers (VEN-0042 …) to map the owners to
  *   PUT  /api/ledgertrace/vendors       staff and admin (Owners: full) — { map: { ownerId: 'VEN-0042' | '' } } stores the
  *                                       vendor code on each owner; rent is then filed under that supplier in Ledger Trace.
- *                                       New owners get their own code (OWN-0001, services/ownerCode.js) when created. */
+ *                                       New owners get their own code (OWN-0001, services/ownerCode.js) when created.
+ *   POST /api/ledgertrace/sync/:id      staff and admin — sync one invoice from Ledger Trace by the owner's vendor code and
+ *                                       the month ({ ref } to pick one when several match)
+ *   POST /api/ledgertrace/sync          staff and admin — { period, ownerIds? }: sync every invoice of the month */
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { env } from '../config/env.js'
-import { sendToLedgerTrace, applyStatus, statusKeyOk, ledgerTraceOn, ledgerTraceFrom, ledgerTraceVendors } from '../services/ledgertrace.js'
+import { sendToLedgerTrace, applyStatus, statusKeyOk, ledgerTraceOn, ledgerTraceFrom, ledgerTraceVendors, syncFromLedgerTrace, syncMonthFromLedgerTrace } from '../services/ledgertrace.js'
 import { models, toApi } from '../models/index.js'
 import { notify } from '../services/notify.js'
 import { ok } from '../utils/respond.js'
@@ -81,6 +84,23 @@ router.put('/vendors', requireAuth, requireRole('admin', 'staff'), async (req, r
   }
   const msg = set || cleared ? [set ? `${set} owner${set === 1 ? '' : 's'} mapped to Ledger Trace vendors` : '', cleared ? `${cleared} mapping${cleared === 1 ? '' : 's'} removed` : ''].filter(Boolean).join(' · ') + '.' : 'Nothing changed.'
   return ok(res, msg, { set, cleared })
+})
+
+router.post('/sync/:id', requireAuth, requireRole('admin', 'staff'), async (req, res) => {
+  const r = await syncFromLedgerTrace(req.params.id, req.user.name || req.user.email, { ref: req.body?.ref ? String(req.body.ref) : undefined })
+  if (r.choose) return ok(res, r.message, r)
+  if (!r.ok) throw badRequest(r.message)
+  return ok(res, r.message, r)
+})
+
+router.post('/sync', requireAuth, requireRole('admin', 'staff'), async (req, res) => {
+  const period = String(req.body?.period || '')
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw badRequest('The month must look like 2026-10.')
+  if (!ledgerTraceOn()) throw badRequest('Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).')
+  const ownerIds = Array.isArray(req.body?.ownerIds) && req.body.ownerIds.length ? req.body.ownerIds.map(String) : undefined
+  const r = await syncMonthFromLedgerTrace(period, req.user.name || req.user.email, { ownerIds })
+  const msg = r.rows.length ? [`${r.synced} of ${r.rows.length} synced`, r.choose ? `${r.choose} to choose` : '', r.failed ? `${r.failed} not found` : '', r.noCode ? `${r.noCode} without a vendor code` : ''].filter(Boolean).join(' · ') + '.' : `No invoices of owners with a vendor code for that month${r.noCode ? ` (${r.noCode} without a vendor code)` : ''}.`
+  return ok(res, msg, r)
 })
 
 export default router

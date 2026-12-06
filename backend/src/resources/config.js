@@ -85,6 +85,8 @@ export const RESOURCES = [
     sort: { date: -1 },
     required: [['number', 'Invoice number'], ['propertyId', 'Property'], ['leaseId', 'Lease'], ['type', 'Invoice type'], ['period', 'Billing month'], ['date', 'Invoice date'], ['base', 'Amount']],
     labels: { type: 'Invoice type', status: 'Invoice status' },
+    // the Ledger Trace link (sent, synced, its document): set only by services/ledgertrace.js
+    serverOnly: ['lt'],
     enums: { type: ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other'], status: ['Submitted', 'Verified', 'Approved', 'Paid', 'Rejected'], source: ['Generated', 'Uploaded'], paidBy: ['Deposit', 'Bank', ''] },
     numbers: ['base', 'gst', 'rcm', 'tds', 'total', 'net', 'paidAmount', 'tdsDeducted'],
     refs: { propertyId: 'properties', leaseId: 'leases', ownerId: 'owners' },
