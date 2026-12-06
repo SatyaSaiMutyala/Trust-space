@@ -184,12 +184,20 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   try { docs = await ltLookup({ vendor: O.vendorCode, period: inv.period, ...(want ? { ref: want } : {}) }) } catch (e) { return { ok: false, message: e.message } }
   // never one document for two invoices here
   const used = new Set((await models.invoices.find({ _id: { $ne: inv._id }, 'lt.ref': { $in: docs.map(d => d.ref) } }, { 'lt.ref': 1 }).lean()).map(x => x.lt.ref))
-  const free = docs.filter(d => !used.has(d.ref) && (!d.linkedTo || d.linkedTo === inv._id))
+  const unlinked = docs.filter(d => !used.has(d.ref) && (!d.linkedTo || d.linkedTo === inv._id))
+  // rent matches rent: the vendor's repairs, electricity or water bills of the month are left out (unless nothing says rent)
+  const kind = new RegExp(inv.type === 'Rent' ? 'rent' : inv.type, 'i')
+  const free = want ? unlinked : unlinked.some(d => kind.test(d.category || '')) ? unlinked.filter(d => kind.test(d.category || '')) : unlinked
   const label = `${O.name} (${O.vendorCode}), ${perLabel(inv.period)}`
   if (!free.length) return { ok: false, message: docs.length ? `The Ledger Trace document for ${label} is already linked to another invoice here.` : want ? `${want} was not found in Ledger Trace for ${label}.` : `Nothing in Ledger Trace for ${label}.` }
-  let d = free.length === 1 ? free[0] : null
-  if (!d) { const m = free.filter(x => near(x.net, inv.net) || near(x.total, inv.total) || near(x.base, inv.base)); if (m.length === 1) d = m[0] }
-  if (!d) return { ok: false, choose: free, message: `${free.length} documents in Ledger Trace for ${label} — choose the one for ${inv.number}.` }
+  // the paid document wins (Ledger Trace often holds the AIMS rent invoice, unpaid, beside the payment voucher that
+  // was paid); among several paid ones, the one whose net is ours; only unpaid ones → the same by amount
+  const paid = free.filter(x => x.status === 'Paid')
+  const pool = want ? free : paid.length ? paid : free
+  let d = pool.length === 1 ? pool[0] : null
+  if (!d) { const m = pool.filter(x => near(x.net, inv.net)); if (m.length === 1) d = m[0] }
+  if (!d && !paid.length) { const m = pool.filter(x => near(x.net, inv.net) || near(x.total, inv.total) || near(x.base, inv.base)); if (m.length === 1) d = m[0] }
+  if (!d) return { ok: false, choose: pool, message: `${pool.length} ${paid.length && !want ? 'paid ' : ''}documents in Ledger Trace for ${label} — choose the one for ${inv.number}.` }
 
   const at = new Date().toISOString()
   const keepPaid = inv.status === 'Paid' && d.status !== 'Paid' // never undo a payment recorded here

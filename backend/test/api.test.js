@@ -1379,7 +1379,16 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
     const ch = await call('POST', `/ledgertrace/sync/${inv.id}`)
     assert.equal(ch.status, 200); assert.equal(ch.body.data.choose.length, 2)
     assert.equal((await call('GET', `/invoices/${inv.id}`)).body.data.status !== 'Paid', true)
-    // one with our amount is taken on its own
+    // a paid payment voucher beside an unpaid invoice: the paid one, even when the unpaid one has our amount
+    docs = [doc('INS-2025-001', inv.net, { status: 'Submitted', stage: 1, stageLabel: 'Registered', paidAmount: 0, paidOn: '', utr: '', payments: [] }), doc('EBS-2025-002', inv.net - 500)]
+    const pv = await call('POST', `/ledgertrace/sync/${inv.id}`)
+    assert.equal(pv.body.data.ref, 'EBS-2025-002', JSON.stringify(pv.body))
+    await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $unset: { lt: 1 } })
+    // the vendor's water bill of the month, paid, is not taken for rent
+    docs = [doc('GFP-2025-003', 1892, { category: 'PAYMENT TOWARDS WATER BILL' }), doc('INS-2025-004', inv.net, { category: 'RENT', status: 'Submitted', stage: 1, stageLabel: 'Registered', paidAmount: 0, paidOn: '', utr: '', payments: [] })]
+    assert.equal((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.data.ref, 'INS-2025-004')
+    await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $unset: { lt: 1 }, $set: { status: 'Approved' } })
+    // two paid: the one with our net
     docs = [doc('COS-2025-011', 1), doc('COS-2025-013', inv.net)]
     const okr = await call('POST', `/ledgertrace/sync/${inv.id}`)
     assert.equal(okr.status, 200, JSON.stringify(okr.body)); assert.equal(okr.body.data.ref, 'COS-2025-013')
