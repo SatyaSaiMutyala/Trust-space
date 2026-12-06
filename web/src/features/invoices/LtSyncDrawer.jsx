@@ -3,9 +3,8 @@
    Ledger Trace. Invoices where several documents match are listed: open one and choose. */
 import { useState } from 'react'
 import Box from '@mui/material/Box'
-import { S, owner, closeDrawer, toast } from '../../store/store'
+import { S, owner, closeDrawer, toast, refreshRecord } from '../../store/store'
 import { callApi } from '../../app/store'
-import { refreshPortfolio } from '../../app/bootstrap'
 import { TODAY, perAdd, perLabel } from '../../domain/utils'
 import { openInv } from '../../store/actions'
 import DrawerLayout from '../../components/app/DrawerLayout'
@@ -26,7 +25,8 @@ export default function LtSyncDrawer() {
       const r = await callApi('ledgertraceSyncMonth', { period })
       toast(r.message, r.data?.synced ? 'success' : 'info')
       setResult({ message: r.message, ...r.data })
-      await refreshPortfolio({ force: true })
+      // the full refresh is skipped while a drawer is open — fetch each synced invoice again instead
+      await Promise.all((r.data?.rows || []).map(x => refreshRecord('invoices', x.id)))
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }
 
