@@ -9,7 +9,7 @@ import { fileUrl } from '../../services/files'
 import { fmtD, fmtDT } from '../../domain/utils'
 import { Btn, Panel, Empty, Facts, FactGrid, Section, Stack } from '../../components/ui/Layout'
 import { StatusChip } from '../../components/ui/Status'
-import { CardsSkeleton } from '../../components/ui/Skeletons'
+import { Bar } from '../../components/ui/Skeletons'
 
 const STATUS = { draft: ['Draft', 'idle'], review: ['In review', 'info'], pending: ['Awaiting signatures', 'warn'], signed: ['Signed', 'ok'], expired: ['Expired', 'bad'], rejected: ['Rejected', 'bad'] }
 const STAGE = { draft: ['Draft', 'not sent for approval yet'], review: ['In review', 'with the legal reviewer or awaiting admin approval'], pending: ['Awaiting signatures', 'approved — out for eSign'], signed: ['Executed', 'signed by every party'], expired: ['Expired', 'past its validity'], rejected: ['Rejected', 'kept as a record; cannot be signed'] }
@@ -35,7 +35,7 @@ export default function ContractsTab({ P }) {
     <Panel title="Contracts" sub={`From Trust Legal — Real Estate & Facilities contracts filed under ${P.name}${P.code ? ` (${P.code})` : ''}`}
       actions={<Btn sm onClick={load} disabled={state.loading}>{state.loading ? 'Loading…' : 'Refresh'}</Btn>} body={false} />
   )
-  if (state.loading && !state.list.length) return <Stack>{head}<CardsSkeleton count={2} image={false} /></Stack>
+  if (state.loading && !state.list.length) return <Stack>{head}<CardSkeleton /><CardSkeleton /></Stack>
   if (!state.on) return <Stack>{head}<Empty panel>Trust Legal is not connected. Set TRUSTLEGAL_URL and TRUSTLEGAL_API_KEY on the server.</Empty></Stack>
   if (state.error) return <Stack>{head}<Empty panel>{state.error} <Btn sm onClick={load}>Try again</Btn></Empty></Stack>
   if (!state.list.length) return <Stack>{head}<Empty panel>No contracts for this property yet. In Trust Legal, create a contract under Real Estate &amp; Facilities and choose {P.name} as the property.</Empty></Stack>
@@ -70,6 +70,7 @@ function ContractCard({ c, onOpen }) {
 function ContractPage({ c, onBack }) {
   const [d, setD] = useState(null), [err, setErr] = useState('')
   const top = useRef(null)
+  const [pdfReady, setPdfReady] = useState(false) // the document's shimmer page stays until the PDF has loaded
   useEffect(() => { let live = true; callApi('legalContract', c.id).then(r => live && setD(r.data), e => live && setErr(e.message)); return () => { live = false } }, [c.id])
   useEffect(() => { top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [c.id])
   const x = d || c
@@ -107,17 +108,84 @@ function ContractPage({ c, onBack }) {
                 <b>{stage}</b>{stageNote ? <div className="small muted">{stageNote}</div> : null}
               </div>
             </Box>
-            {err ? <div className="small" style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <div className="small muted" style={{ padding: 8 }}>Loading details…</div> : <Details d={d} />}
+            {err ? <div className="small" style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <DetailsSkeleton /> : <Details d={d} />}
           </Stack>
         </Box>
         {/* right: the contract document, always in view */}
-        <Box sx={{ ...pane, order: { xs: 1, md: 2 }, overflow: 'hidden', bgcolor: '#F4F1EA', display: 'flex', flexDirection: 'column' }}>
+        <Box sx={{ ...pane, order: { xs: 1, md: 2 }, overflow: 'hidden', bgcolor: '#F4F1EA', display: 'flex', flexDirection: 'column', position: 'relative' }}>
           {x.has_document ? (
-            <Box component="iframe" title={`${x.title} — contract`} src={docUrl(x.id) + '#view=FitH&navpanes=0'} sx={{ display: 'block', width: '100%', flex: 1, height: { xs: '70vh', md: 'auto' }, border: 0 }} />
+            <>
+              <Box component="iframe" title={`${x.title} — contract`} src={docUrl(x.id) + '#view=FitH&navpanes=0'} onLoad={() => setPdfReady(true)}
+                sx={{ display: 'block', width: '100%', flex: 1, height: { xs: '70vh', md: 'auto' }, border: 0, opacity: pdfReady ? 1 : 0, transition: 'opacity .25s ease' }} />
+              {pdfReady ? null : <PdfSkeleton />}
+            </>
           ) : <Box sx={{ m: 'auto', p: 4, textAlign: 'center' }} className="muted">This contract has no document yet.</Box>}
         </Box>
       </Box>
     </Stack>
+  )
+}
+
+/* ── Shimmer placeholders, in the same shape as what they stand in for ── */
+
+/* A contract card: serif title + reference line, status chip and "Open contract", then the six key-fact tiles. */
+function CardSkeleton() {
+  return (
+    <Panel role="status" aria-label="Loading"
+      title={<Box sx={{ display: 'grid', gap: 0.9, py: 0.25 }}><Bar w={280} h={22} /><Bar w={210} h={11} /></Box>}
+      actions={<Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}><Bar w={84} h={24} r={12} /><Bar w={118} h={32} r={8} /></Box>}>
+      <div className="fgrid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+        {['60%', '75%', '50%', '55%', '40%', '45%'].map((w, i) => (
+          <div className="fg" key={i}><Bar w="45%" h={10} /><Bar w={w} h={15} sx={{ mt: 0.9 }} /><Bar w="30%" h={10} sx={{ mt: 0.9, visibility: i < 2 ? 'visible' : 'hidden' }} /></div>
+        ))}
+      </div>
+    </Panel>
+  )
+}
+
+/* The left pane while the details load: section cards with a header strip and two-column label / value facts. */
+function DetailsSkeleton() {
+  return (
+    <Stack gap={2}>
+      {[10, 4, 2, 2, 1].map((n, s) => (
+        <Section key={s} title={<Bar w={s ? 90 : 70} h={11} sx={{ my: 0.25 }} />}>
+          <div className="facts" role="status" aria-label="Loading">
+            {Array.from({ length: n }, (_, i) => (
+              <div className="fact" key={i}><div className="l"><Bar w="45%" h={10} /></div><div className="v"><Bar w={['80%', '65%', '90%', '55%', '70%'][(i + s) % 5]} h={15} sx={{ mt: 0.75 }} /></div></div>
+            ))}
+          </div>
+        </Section>
+      ))}
+    </Stack>
+  )
+}
+
+/* The right pane while the PDF loads: the viewer's dark toolbar and a white page with the deed's heading and text lines. */
+function PdfSkeleton() {
+  const line = (w, k) => <Bar key={k} w={w} h={8} r={3} />
+  return (
+    <Box role="status" aria-label="Loading the contract" sx={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', bgcolor: '#F4F1EA' }}>
+      <Box sx={{ height: 56, flexShrink: 0, bgcolor: '#3C3C3C', display: 'flex', alignItems: 'center', gap: 2, px: 2 }}>
+        {[60, 90, 26, 26, 26].map((w, i) => <Box key={i} sx={{ width: w, height: 14, borderRadius: '4px', bgcolor: 'rgba(255,255,255,.14)' }} />)}
+        <Box sx={{ flex: 1 }} />
+        {[22, 22, 22].map((w, i) => <Box key={i} sx={{ width: w, height: 14, borderRadius: '4px', bgcolor: 'rgba(255,255,255,.14)' }} />)}
+      </Box>
+      <Box sx={{ flex: 1, overflow: 'hidden', p: { xs: 1.5, md: 2 } }}>
+        <Box sx={{ bgcolor: '#fff', mx: 'auto', maxWidth: 820, minHeight: '100%', boxShadow: '0 1px 4px rgba(0,0,0,.12)', px: { xs: 3, md: 5 }, py: 4, display: 'grid', gap: 1.4, alignContent: 'start' }}>
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}><Bar w={150} h={9} r={3} /></Box>
+          <Box sx={{ borderTop: '1px solid #e7e2d6', mb: 1 }} />
+          <Box sx={{ display: 'flex', justifyContent: 'center' }}><Bar w={220} h={16} r={4} /></Box>
+          <Box sx={{ borderTop: '2px solid #2b2b2b', opacity: .15, mb: 2 }} />
+          {['100%', '96%', '98%', '72%'].map(line)}
+          <Box sx={{ height: 8 }} />
+          <Bar w={180} h={11} r={3} />
+          {['100%', '94%', '97%', '99%', '60%'].map(line)}
+          <Box sx={{ height: 8 }} />
+          <Bar w={150} h={11} r={3} />
+          {['98%', '100%', '92%', '85%'].map(line)}
+        </Box>
+      </Box>
+    </Box>
   )
 }
 

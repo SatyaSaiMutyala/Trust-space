@@ -1,6 +1,7 @@
 /* Record / edit a TDS challan (prototype DRAWERS.tdsChallan + SUBMIT.tdsChallan + ACT.delete). */
 import { useState } from 'react'
 import DrawerLayout from '../../components/app/DrawerLayout'
+import { FormSkeleton } from '../../components/ui/Skeletons'
 import { S, remove, closeDrawer, useStore } from '../../store/store'
 import { TODAY, CUR, inr, fmtD, perAdd, fy } from '../../domain/utils'
 import { useTdsReport } from './useTdsReport'
@@ -15,7 +16,7 @@ export default function TdsChallanDrawer({ d }) {
   const c = d.id ? S.tds.find(x => x.id === d.id) : { month: d.m || perAdd(CUR, -1), paidOn: TODAY, mode: 'Net banking (e-Pay Tax)' }
   const { report } = useTdsReport(c ? fy(c.month + '-01') : null)
   if (!c) return <DrawerLayout title="Edit TDS challan"><Empty>Removed.</Empty></DrawerLayout>
-  if (!report) return <DrawerLayout title={d.id ? 'Edit TDS challan' : 'Record TDS challan'}><Empty>Loading…</Empty></DrawerLayout>
+  if (!report) return <DrawerLayout title={d.id ? 'Edit TDS challan' : 'Record TDS challan'}><FormSkeleton fields={8} /></DrawerLayout>
   const r = report.rows.find(x => x.m === c.month)
   const onSubmit = async e => {
     e.preventDefault(); if (busy) return; setBusy(true)

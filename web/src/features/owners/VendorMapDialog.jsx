@@ -10,12 +10,12 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
 import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete'
 import TextField from '@mui/material/TextField'
-import CircularProgress from '@mui/material/CircularProgress'
 import { S, toast } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { Btn } from '../../components/ui/Layout'
 import { StatusChip } from '../../components/ui/Status'
+import { Bar } from '../../components/ui/Skeletons'
 
 const TITLES = new Set(['mr', 'mrs', 'ms', 'smt', 'sri', 'shri', 'sree', 'dr', 'm', 's', 'and', 'the'])
 const words = n => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(w => w && !TITLES.has(w))
@@ -109,7 +109,15 @@ export default function VendorMapDialog({ onClose }) {
         {err ? (
           <Box sx={{ p: 4, textAlign: 'center' }}><p style={{ margin: '0 0 12px' }}>{err}</p><Btn onClick={retry}>Try again</Btn></Box>
         ) : !vendors ? (
-          <Box sx={{ p: 6, display: 'flex', gap: 1.5, justifyContent: 'center', alignItems: 'center', color: 'var(--muted)' }}><CircularProgress size={20} /> Loading the vendors from Ledger Trace…</Box>
+          <Box role="status" aria-label="Loading the vendors from Ledger Trace">
+            {Array.from({ length: 6 }, (_, i) => (
+              <Box key={i} sx={{ display: 'grid', gridTemplateColumns: 'minmax(200px, 1fr) minmax(280px, 1.4fr) 120px', gap: 2, alignItems: 'center', px: 3, py: 1.25, borderBottom: '1px solid var(--line)', '@media (max-width:760px)': { gridTemplateColumns: '1fr' } }}>
+                <Box sx={{ display: 'grid', gap: 0.75 }}><Bar w={['60%', '75%', '50%', '68%', '55%', '72%'][i]} h={14} /><Bar w="45%" h={10} /></Box>
+                <Box sx={{ height: 40, border: '1px solid var(--line)', borderRadius: '8px', display: 'flex', alignItems: 'center', px: 1.5 }}><Bar w={['55%', '40%', '62%', '48%', '58%', '44%'][i]} h={12} /></Box>
+                <Bar w={84} h={24} r={12} />
+              </Box>
+            ))}
+          </Box>
         ) : !shown.length ? (
           <p className="muted" style={{ padding: 24, margin: 0, textAlign: 'center' }}>{q ? `No owner matches “${q}”.` : 'No owners here.'}</p>
         ) : shown.map(o => {

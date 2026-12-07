@@ -5,6 +5,7 @@ import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
 import TableCell from '../invoices/TableCell'
 import DrawerLayout from '../../components/app/DrawerLayout'
+import { Bar, TableSkeleton } from '../../components/ui/Skeletons'
 import { owner, useStore } from '../../store/store'
 import { TODAY, inr, fmtD } from '../../domain/utils'
 import { useTdsReport } from './useTdsReport'
@@ -33,7 +34,7 @@ function IssueForm({ q, oid }) {
 export default function Tds16Drawer({ d }) {
   useStore()
   const f = tdsv().fy; const { report, isLoading } = useTdsReport(f); const Q = report?.quarters.find(x => x.q === +d.q)
-  if (!Q) return <DrawerLayout title="Form 16A"><Empty>{isLoading ? 'Loading…' : 'Not found.'}</Empty></DrawerLayout>
+  if (!Q) return <DrawerLayout title={`Form 16A · FY ${f} Q${d.q}`}>{isLoading ? <><TableSkeleton rows={4} cols={5} /><Bar w="75%" h={11} /></> : <Empty>Not found.</Empty>}</DrawerLayout>
   return (
     <DrawerLayout title={`Form 16A · FY ${f} Q${d.q}`} sub={`Due ${fmtD(Q.f16)} · ${Q.issued} of ${Q.owners.length} issued${Q.st !== 'Filed' ? ' · file the return first' : ''}`}>
       <TableCard>

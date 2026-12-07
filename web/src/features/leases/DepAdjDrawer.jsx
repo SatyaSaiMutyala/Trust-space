@@ -12,10 +12,11 @@ import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import DrawerLayout from '../../components/app/DrawerLayout'
+import { Bar, FieldSkeleton, TableSkeleton } from '../../components/ui/Skeletons'
 import { useStore, S, prop, owner, closeDrawer } from '../../store/store'
 import { CUR, TODAY, inr, num, perLabel } from '../../domain/utils'
 import { isMulti, depositOwners } from '../../domain/lease'
-import { Btn, Empty } from '../../components/ui/Layout'
+import { Btn } from '../../components/ui/Layout'
 import { StatusChip } from '../../components/ui/Status'
 import { FormGrid, TextInput, SelectInput } from '../../components/form/Fields'
 import { submitDepAdj } from './actions'
@@ -106,6 +107,12 @@ export default function DepAdjDrawer({ d }) {
   const L = S.leases.find(l => l.id === d.lease)
   const { dep } = useLeaseDeposit(L?.id)
   if (!L) return <DrawerLayout title="" />
-  if (!dep) return <DrawerLayout title="Adjust security deposit against rent"><Empty>Loading…</Empty></DrawerLayout>
+  if (!dep) return <DrawerLayout title="Adjust security deposit against rent"><Box role="status" aria-label="Loading" sx={{ display: 'grid', gap: '14px' }}>
+    <Box sx={{ display: 'grid', gap: 0.75 }}><Bar w="96%" h={11} /><Bar w="88%" h={11} /><Bar w="40%" h={11} /></Box>
+    <TableSkeleton rows={4} cols={6} />
+    <Bar w="55%" h={12} />
+    <Box sx={{ border: '1px solid var(--line)', borderRadius: '8px', p: 1.5, display: 'grid', gap: 1.25 }}><Bar w={130} h={10} /><Bar w="50%" h={13} /><Bar w="45%" h={13} /></Box>
+    <FieldSkeleton w="70%" />
+  </Box></DrawerLayout>
   return <DepAdjForm key={dep.leaseId} L={L} d={d} dep={dep} />
 }

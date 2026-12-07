@@ -1,6 +1,7 @@
 /* Record a payment against an opening-balance month (prototype DRAWERS.obPay + SUBMIT.obPay + ACT.obUnpay). */
 import { useState } from 'react'
 import DrawerLayout from '../../components/app/DrawerLayout'
+import { FormSkeleton } from '../../components/ui/Skeletons'
 import { S, prop, owner, closeDrawer, useStore } from '../../store/store'
 import { TODAY, inr, perLabel } from '../../domain/utils'
 import { OB_DATE, obItems } from '../../domain/lease'
@@ -15,7 +16,7 @@ export default function ObPayDrawer({ d }) {
   const L = S.leases.find(l => l.id === d.lease); const it = L && obItems(L).find(x => x.id === d.item)
   const { pay } = useOpeningPay(L?.id, it?.id)
   if (!it) return <DrawerLayout title="Payment"><Empty>Removed.</Empty></DrawerLayout>
-  if (!pay) return <DrawerLayout title={`${it.type} ${perLabel(it.period)} · opening balance`}><Empty>Loading…</Empty></DrawerLayout>
+  if (!pay) return <DrawerLayout title={`${it.type} ${perLabel(it.period)} · opening balance`}><FormSkeleton fields={4} /></DrawerLayout>
   const tdsS = pay.tds
   const run = fn => async () => { if (busy) return; setBusy(true); try { await fn() } finally { setBusy(false) } }
   const onSubmit = async e => {

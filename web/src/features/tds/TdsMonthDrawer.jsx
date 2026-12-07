@@ -4,6 +4,7 @@ import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
 import TableCell from '../invoices/TableCell'
 import DrawerLayout from '../../components/app/DrawerLayout'
+import { TableSkeleton } from '../../components/ui/Skeletons'
 import { owner, prop, isOwner, useStore } from '../../store/store'
 import { inr, fmtD, perLabel, fy } from '../../domain/utils'
 import { TST } from '../../domain/tds'
@@ -16,7 +17,7 @@ export default function TdsMonthDrawer({ d }) {
   useStore()
   const { report, isLoading } = useTdsReport(d.m ? fy(d.m + '-01') : null)
   const r = report?.rows.find(x => x.m === d.m)
-  if (!r) return <DrawerLayout title="TDS"><Empty>{isLoading ? 'Loading…' : 'Not found.'}</Empty></DrawerLayout>
+  if (!r) return <DrawerLayout title={d.m ? `TDS · ${perLabel(d.m)}` : 'TDS'}>{isLoading ? <TableSkeleton rows={5} cols={7} /> : <Empty>Not found.</Empty>}</DrawerLayout>
   return (
     <DrawerLayout title={`TDS · ${perLabel(d.m)}`} sub={<>Deducted {inr(r.ded)} · deposited {inr(r.dep)} · due {fmtD(r.due)} · <StatusChip label={r.st} k={TST[r.st]} /></>}
       footer={r.bal > 0 && !isOwner() ? <Btn primary onClick={() => tdsChallan(d.m)}>Record challan for {inr(r.bal)}</Btn> : null}>

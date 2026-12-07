@@ -3,6 +3,7 @@
  *   <TableSkeleton rows cols />   first load of a table list
  *   <CardsSkeleton count />       first load of a card grid
  *   <AppSkeleton />               the whole app while the portfolio loads after sign-in
+ *   <FormSkeleton fields />       a drawer form (small outlined fields, two per row) while its figures load
  *   <Refreshing on>…</Refreshing> keeps current rows visible but faded while a new page/filter loads
  */
 import Box from '@mui/material/Box'
@@ -50,6 +51,28 @@ export function CardsSkeleton({ count = 6, image = true }) {
           </Box>
         </Box>
       ))}
+    </Box>
+  )
+}
+
+/** One small outlined form field: the label sitting on the border, and a value line inside. */
+export function FieldSkeleton({ w = '55%' }) {
+  return (
+    <Box sx={{ position: 'relative', height: 40, border: '1px solid var(--line)', borderRadius: '8px', bgcolor: 'var(--surface)', display: 'flex', alignItems: 'center', px: 1.5 }}>
+      <Box sx={{ position: 'absolute', top: -6, left: 9, px: 0.5, bgcolor: 'var(--surface)' }}><Bar w={70} h={9} r={3} /></Box>
+      <Bar w={w} h={12} />
+    </Box>
+  )
+}
+
+/** Placeholder drawer form: `fields` small fields, two per row (one on a phone), like FormGrid. */
+export function FormSkeleton({ fields = 4, lead = false }) {
+  return (
+    <Box role="status" aria-label="Loading" sx={{ display: 'grid', gap: 2.25 }}>
+      {lead ? <Box sx={{ display: 'grid', gap: 0.75 }}><Bar w="95%" h={11} /><Bar w="70%" h={11} /></Box> : null}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, columnGap: 2, rowGap: 2.5, pt: 0.75 }}>
+        {Array.from({ length: fields }, (_, i) => <FieldSkeleton key={i} w={WIDTHS[i % WIDTHS.length]} />)}
+      </Box>
     </Box>
   )
 }
