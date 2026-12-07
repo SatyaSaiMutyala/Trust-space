@@ -9,11 +9,13 @@ import { S, prop, closeDrawer, toast } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { TODAY, perAdd, perLabel, fy, inr, fmtD } from '../../domain/utils'
-import { leasesOfOwner, leaseState } from '../../domain/lease'
+import { leasesOfOwner, leaseState, allLeaseOwners } from '../../domain/lease'
 import DrawerLayout from '../../components/app/DrawerLayout'
 import { Btn, Panel } from '../../components/ui/Layout'
 
 const thisMonth = TODAY.slice(0, 7)
+/** Fixed monthly maintenance on the lease, with a share for this owner (now or in its history). */
+const hasMaint = (L, oid) => L.maintType === 'Fixed monthly' && +L.maint > 0 && allLeaseOwners(L).some(o => o.ownerId === oid && (o.maint === undefined || +o.maint > 0))
 const fyStart = p => { const y = +p.slice(0, 4), m = +p.slice(5, 7); return `${m >= 4 ? y : y - 1}-04` }
 
 const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRadius: 99, cursor: 'pointer', border: '1.5px solid', borderColor: on ? 'var(--accent, #1d7a3e)' : 'var(--line)', bgcolor: on ? 'color-mix(in srgb, var(--accent, #1d7a3e) 12%, var(--surface))' : 'var(--surface)', fontWeight: on ? 600 : 400, color: 'inherit' })
@@ -31,11 +33,14 @@ export default function RentGenerateDrawer() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
 
-  // owners with a lease that is not a draft (co-owners and co-shares included)
+  // owners with a lease that is not a draft (co-owners and co-shares included); maintenance only → only owners with a
+  // share of fixed monthly maintenance on such a lease (the only maintenance that is generated)
+  const maintOnly = types.length === 1 && types[0] === 'Maintenance'
   const owners = useMemo(() => S.owners.map(o => {
-    const ls = leasesOfOwner(o.id).filter(L => L.status !== 'Draft')
-    return { id: o.id, name: o.name, vendor: o.vendorCode || '', party: o.party, pan: o.pan || '', places: ls.map(L => `${prop(L.propertyId)?.name || L.propertyId} (${leaseState(L)})`).join(', '), n: ls.length }
-  }).filter(o => o.n).sort((a, b) => a.name.localeCompare(b.name)), [])
+    const ls = leasesOfOwner(o.id).filter(L => L.status !== 'Draft' && (!maintOnly || hasMaint(L, o.id)))
+    return { id: o.id, name: o.name, vendor: o.vendorCode || '', party: o.party, pan: o.pan || '', places: ls.map(L => `${prop(L.propertyId)?.name || L.propertyId} (${leaseState(L)})${maintOnly ? ` · maintenance ${inr(+L.maint)}/month` : ''}`).join(', '), n: ls.length }
+  }).filter(o => o.n).sort((a, b) => a.name.localeCompare(b.name)), [maintOnly])
+  const picked = chosen.filter(id => owners.some(o => o.id === id)) // owners hidden by the filter are not sent
   const shown = owners.filter(o => !q || `${o.name} ${o.vendor} ${o.pan} ${o.places}`.toLowerCase().includes(q.toLowerCase()))
   const dateOf = p => dates[p] || `${p}-01`
 
@@ -45,14 +50,14 @@ export default function RentGenerateDrawer() {
     'Last 3 months': [0, 1, 2].map(i => perAdd(thisMonth, -i)),
     'This financial year': Array.from({ length: 12 }, (_, i) => perAdd(fyStart(thisMonth), i)).filter(p => p <= thisMonth),
   }
-  const ready = months.length > 0 && types.length > 0 && (everyone || chosen.length > 0)
+  const ready = months.length > 0 && types.length > 0 && (everyone || picked.length > 0)
 
   const run = async () => {
     setBusy(true); setResult(null)
     try {
       const sorted = [...months].sort()
       const custom = Object.fromEntries(sorted.filter(p => dates[p] && dates[p] !== `${p}-01`).map(p => [p, dates[p]]))
-      const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: chosen }) }
+      const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: picked }) }
       const r = await callApi('invoicesGenerate', body)
       toast(r.message, r.data?.created?.length ? 'success' : 'info')
       setResult({ message: r.message, ...r.data })
@@ -68,7 +73,7 @@ export default function RentGenerateDrawer() {
     <DrawerLayout title="Generate rent & maintenance" sub="Choose what to raise, the months, the invoice dates and the owners, then press Generate. Nothing is created before that, and anything already invoiced is skipped."
       footer={<>
         <Btn onClick={done}>{result ? 'Done' : 'Cancel'}</Btn>
-        <Btn primary disabled={!ready || busy} onClick={run}>{busy ? 'Generating…' : `Generate ${types.length === 1 ? types[0].toLowerCase() + ' · ' : ''}${months.length > 1 ? `${months.length} months` : months[0] ? perLabel(months[0]) : ''}${everyone ? ' · all owners' : ` · ${chosen.length} owner${chosen.length === 1 ? '' : 's'}`}`}</Btn>
+        <Btn primary disabled={!ready || busy} onClick={run}>{busy ? 'Generating…' : `Generate ${types.length === 1 ? types[0].toLowerCase() + ' · ' : ''}${months.length > 1 ? `${months.length} months` : months[0] ? perLabel(months[0]) : ''}${everyone ? ' · all owners' : ` · ${picked.length} owner${picked.length === 1 ? '' : 's'}`}`}</Btn>
       </>}>
       <Panel title={<h3>1. What to raise</h3>} sub={types.length ? types.join(' and ') + ' — a separate invoice each' : 'Choose at least one'}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
@@ -107,7 +112,7 @@ export default function RentGenerateDrawer() {
         ) : <p className="small muted" style={{ margin: 0 }}>Choose a month first.</p>}
       </Panel>
 
-      <Panel title={<h3>4. Owners</h3>} sub={everyone ? `Every owner with a running lease (${owners.length})` : `${chosen.length} of ${owners.length} chosen`} sx={{ mt: 2 }}>
+      <Panel title={<h3>4. Owners</h3>} sub={everyone ? `Every owner with a running lease${maintOnly ? ' and fixed monthly maintenance' : ''} (${owners.length})` : `${picked.length} of ${owners.length} chosen${maintOnly ? ' · only owners with fixed monthly maintenance are listed' : ''}`} sx={{ mt: 2 }}>
         <Box sx={{ display: 'flex', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
           <Box component="button" type="button" aria-pressed={everyone} sx={chip(everyone)} onClick={() => setEveryone(true)}>All owners</Box>
           <Box component="button" type="button" aria-pressed={!everyone} sx={chip(!everyone)} onClick={() => setEveryone(false)}>Choose owners</Box>
@@ -117,7 +122,7 @@ export default function RentGenerateDrawer() {
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search owner, vendor code, PAN or property" aria-label="Search owners" style={{ flex: 1, minWidth: 200, font: 'inherit', padding: '7px 10px', border: '1px solid var(--line)', borderRadius: 7 }} />
               <Btn sm onClick={() => setChosen([...new Set([...chosen, ...shown.map(o => o.id)])])}>Select shown</Btn>
-              <Btn sm onClick={() => setChosen([])} disabled={!chosen.length}>Clear</Btn>
+              <Btn sm onClick={() => setChosen([])} disabled={!picked.length}>Clear</Btn>
             </Box>
             <Box sx={{ border: '1px solid var(--line)', borderRadius: '10px', maxHeight: 320, overflowY: 'auto' }}>
               {shown.map((o, i) => (
@@ -126,7 +131,7 @@ export default function RentGenerateDrawer() {
                   <span style={{ flex: 1, minWidth: 0 }}><b>{o.name}</b> <span className="muted small mono">{o.vendor || 'No vendor code'}</span>{o.party === 'Co-share' ? <span className="small muted"> · co-share</span> : null}<br /><span className="small muted">{o.places}</span></span>
                 </Box>
               ))}
-              {!shown.length ? <p className="small muted" style={{ margin: 12 }}>No owner matches “{q}”.</p> : null}
+              {!shown.length ? <p className="small muted" style={{ margin: 12 }}>{q ? `No owner matches “${q}”.` : maintOnly ? 'No owner has fixed monthly maintenance. Set it on the lease (Maintenance → Fixed monthly, with the amount).' : 'No owners with a running lease.'}</p> : null}
             </Box>
           </>
         )}
