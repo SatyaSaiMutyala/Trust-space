@@ -49,10 +49,10 @@ export default function MaintPayeeField({ L }) {
   const add = async () => {
     const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.trim()]))
     const pan = v.pan.toUpperCase(), ifsc = v.ifsc.toUpperCase(), acct = v.acctNo.replace(/\s/g, ''), gstin = v.gstin.toUpperCase(), code = v.vendorCode.toUpperCase()
-    const err = !v.name ? 'Enter the name (as per PAN)' : !v.phone ? 'Enter the mobile number'
+    const err = !v.name ? 'Enter the name (as per PAN)'
       : pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? 'PAN should look like ABCDE1234F'
-      : !acct || !/^[0-9]{9,18}$/.test(acct) ? 'Enter the bank account number (9–18 digits)'
-      : !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc) ? 'IFSC should look like HDFC0001234'
+      : acct && !/^[0-9]{9,18}$/.test(acct) ? 'The bank account number should be 9–18 digits'
+      : ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc) ? 'IFSC should look like HDFC0001234'
       : gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin) ? 'GSTIN should be 15 characters starting with the state code'
       : code && !/^(VEN|OWN)-\d{1,9}$/.test(code) ? 'Vendor code should look like VEN-0517' : ''
     if (err) { toast(err, 'warning'); return }
@@ -90,16 +90,16 @@ export default function MaintPayeeField({ L }) {
         slotProps={{ paper: { sx: { borderRadius: '16px', bgcolor: 'var(--bg)' } } }}>
         <DialogTitle id="mp-title" sx={{ fontFamily: 'var(--f-display)', fontWeight: 700, pb: 0.5 }}>New maintenance person</DialogTitle>
         <DialogContent>
-          <p className="small muted" style={{ margin: '0 0 14px' }}>Paid this lease’s maintenance only — a payment voucher each month, no GST (as in Ledger Trace). Only what is needed to pay them.</p>
+          <p className="small muted" style={{ margin: '0 0 14px' }}>Paid this lease’s maintenance only — a payment voucher each month, no GST (as in Ledger Trace). Only the name is needed now — bank and contact details can be added later in Owners.</p>
           <Box component="form" id="f-mp" onSubmit={e => { e.preventDefault(); e.stopPropagation(); add() }} onChange={e => e.stopPropagation()} onInput={e => e.stopPropagation()} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, pt: 1 }}>
               <TextInput grid={false} id="mp-name" label="Name as per PAN *" value={f.name} onChange={set('name')} />
-              <TextInput grid={false} id="mp-phone" label="Mobile *" type="tel" value={f.phone} onChange={set('phone')} placeholder="+91 98480 11223" />
+              <TextInput grid={false} id="mp-phone" label="Mobile" type="tel" value={f.phone} onChange={set('phone')} placeholder="+91 98480 11223" />
               <TextInput grid={false} id="mp-pan" label="PAN" value={f.pan} onChange={set('pan')} upper maxLength={10} placeholder="ABCDE1234F" hint="For TDS, if any" />
               <TextInput grid={false} id="mp-gst" label="GSTIN (optional)" value={f.gstin} onChange={set('gstin')} upper maxLength={15} />
               <TextInput grid={false} id="mp-hold" label="Account holder name" value={f.acctHolder} onChange={set('acctHolder')} placeholder="Same as the name if blank" />
               <TextInput grid={false} id="mp-bank" label="Bank name" value={f.bankName} onChange={set('bankName')} placeholder="e.g. ICICI Bank" />
-              <TextInput grid={false} id="mp-acct" label="Account number *" value={f.acctNo} onChange={set('acctNo')} inputMode="numeric" />
-              <TextInput grid={false} id="mp-ifsc" label="IFSC *" value={f.ifsc} onChange={set('ifsc')} upper maxLength={11} placeholder="ICIC0001234" />
+              <TextInput grid={false} id="mp-acct" label="Account number" value={f.acctNo} onChange={set('acctNo')} inputMode="numeric" />
+              <TextInput grid={false} id="mp-ifsc" label="IFSC" value={f.ifsc} onChange={set('ifsc')} upper maxLength={11} placeholder="ICIC0001234" />
               <TextInput grid={false} id="mp-email" label="Email (optional)" type="email" value={f.email} onChange={set('email')} />
               {vendors && !vErr ? (
                 <Autocomplete id="mp-ven" size="small" options={vendors} filterOptions={filter} value={vendors.find(x => x.code === f.vendorCode) || null}
