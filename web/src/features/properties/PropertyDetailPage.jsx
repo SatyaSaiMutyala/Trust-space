@@ -23,6 +23,7 @@ import { Facade, PhotoStrip } from '../../components/ui/Media'
 import { SampleBanner } from '../../components/app/Banners'
 import CriticalDates from '../shared/CriticalDates'
 import LeaseDetail from '../leases/LeaseDetail'
+import ContractsTab from './ContractsTab'
 import LedgersBody from '../ledgers/LedgersBody'
 import TicketTable from '../tickets/TicketTable'
 import LeaseInspections from '../inspections/LeaseInspections'
@@ -160,7 +161,7 @@ export default function PropertyDetailPage() {
   let body = null
   if (tab === 'summary') body = <Summary P={P} />
   if (tab === 'lease') body = L ? <LeaseDetail L={L} /> : <Empty panel>No lease recorded. {o ? '' : <Btn primary onClick={() => newLease(P.id)}>Create lease</Btn>}</Empty>
-  if (tab === 'contracts') body = <Empty panel>Contracts — coming soon. This tab will hold the property’s contracts and their documents.</Empty> // placeholder until the contracts module is specified
+  if (tab === 'contracts') body = role().kind !== 'tdpl' ? <Empty panel>Contracts are kept by the facilities team.</Empty> : <ContractsTab key={P.id} P={P} /> // read live from Trust Legal
   if (tab === 'ledger') body = <LedgersBody fixedPid={P.id} />
   if (tab === 'tickets') body = <TicketTable list={S.tickets.filter(t => t.propertyId === P.id)} pid={P.id} />
   if (tab === 'messages') body = <ThreadPanel pid={P.id} />

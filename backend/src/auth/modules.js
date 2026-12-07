@@ -58,6 +58,7 @@ export function moduleOf(req) {
   if (a === 'ledgertrace') return b === 'vendors' ? 'owners' : 'invoices' // the vendor mapping is part of the owners
   if (a === 'trash') return 'trash'
   if (a === 'ledgers') return 'ledgers'
+  if (a === 'legal') return 'leases' // a property's contracts from Trust Legal (Leases & contracts)
   if (a === 'rent-roll' || a === 'rent-status') return 'invoices'
   if (a === 'deposits') return 'leases'
   if (a === 'import') { const sheet = String(req.query?.sheet || req.body?.sheet || ''); return ['owners', 'properties', 'leases'].includes(sheet) ? sheet : 'properties' }

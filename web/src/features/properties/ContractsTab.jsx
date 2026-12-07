@@ -1,0 +1,189 @@
+/* Property → Contracts tab. The contracts filed under this property in Trust Legal (Real Estate & Facilities contracts
+   with this property chosen), read live from Trust Legal each time — nothing is stored in TruSpace. Each card shows the
+   key terms; "Details" opens everything entered when the contract was created, its signatories, files and history.
+   Documents open from Trust Legal through the TruSpace API (backend routes/legal.js). */
+import { useCallback, useEffect, useState } from 'react'
+import Box from '@mui/material/Box'
+import { callApi } from '../../app/store'
+import { fileUrl } from '../../services/files'
+import { fmtD, fmtDT } from '../../domain/utils'
+import { Btn, Panel, Empty, Facts, FactGrid, Section, Stack } from '../../components/ui/Layout'
+import { StatusChip } from '../../components/ui/Status'
+import { CardsSkeleton } from '../../components/ui/Skeletons'
+
+const STATUS = { draft: ['Draft', 'idle'], review: ['In review', 'info'], pending: ['Awaiting signatures', 'warn'], signed: ['Signed', 'ok'], expired: ['Expired', 'bad'], rejected: ['Rejected', 'bad'] }
+const STAGE = { draft: ['Draft', 'not sent for approval yet'], review: ['In review', 'with the legal reviewer or awaiting admin approval'], pending: ['Awaiting signatures', 'approved — out for eSign'], signed: ['Executed', 'signed by every party'], expired: ['Expired', 'past its validity'], rejected: ['Rejected', 'kept as a record; cannot be signed'] }
+const SERIF = "'Playfair Display', Georgia, 'Times New Roman', serif"
+const SIG = { pending: ['Not signed', 'idle'], otp_sent: ['OTP sent', 'info'], verified: ['Verified', 'info'], signed: ['Signed', 'ok'] }
+const chip = (map, s) => { const [l, k] = map[s] || [s || '—', 'idle']; return <StatusChip label={l} k={k} /> }
+const docUrl = (id, what = 'document', download) => fileUrl({ url: `/api/legal/contracts/${encodeURIComponent(id)}/${what}${download ? '?download=1' : ''}` })
+const kb = n => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n ? `${Math.max(1, Math.round(n / 1024))} KB` : '')
+
+export default function ContractsTab({ P }) {
+  const [state, setState] = useState({ loading: true, on: true, list: [], error: '' })
+  const [openId, setOpenId] = useState(null) // the contract shown as a full page (like Trust Legal's contract page)
+  const load = useCallback(async () => {
+    setState(s => ({ ...s, loading: true, error: '' }))
+    try {
+      const r = await callApi('legalContracts', P.id)
+      setState({ loading: false, on: r.data?.on !== false, list: r.data?.contracts || [], error: '' })
+    } catch (e) { setState({ loading: false, on: true, list: [], error: e.message }) }
+  }, [P.id])
+  useEffect(() => { load() }, [load])
+
+  const head = (
+    <Panel title="Contracts" sub={`From Trust Legal — Real Estate & Facilities contracts filed under ${P.name}${P.code ? ` (${P.code})` : ''}`}
+      actions={<Btn sm onClick={load} disabled={state.loading}>{state.loading ? 'Loading…' : 'Refresh'}</Btn>} body={false} />
+  )
+  if (state.loading && !state.list.length) return <Stack>{head}<CardsSkeleton count={2} image={false} /></Stack>
+  if (!state.on) return <Stack>{head}<Empty panel>Trust Legal is not connected. Set TRUSTLEGAL_URL and TRUSTLEGAL_API_KEY on the server.</Empty></Stack>
+  if (state.error) return <Stack>{head}<Empty panel>{state.error} <Btn sm onClick={load}>Try again</Btn></Empty></Stack>
+  if (!state.list.length) return <Stack>{head}<Empty panel>No contracts for this property yet. In Trust Legal, create a contract under Real Estate &amp; Facilities and choose {P.name} as the property.</Empty></Stack>
+  const cur = openId && state.list.find(c => c.id === openId)
+  if (cur) return <ContractPage c={cur} onBack={() => setOpenId(null)} />
+  return <Stack>{head}{state.list.map(c => <ContractCard key={c.id} c={c} onOpen={() => setOpenId(c.id)} />)}</Stack>
+}
+
+function ContractCard({ c, onOpen }) {
+  return (
+    <Panel
+      title={<Box component="button" type="button" onClick={onOpen} sx={{ all: 'unset', cursor: 'pointer', display: 'block', '&:hover h2': { color: 'var(--accent)' } }}><h2 style={{ margin: 0, fontFamily: SERIF }}>{c.title}</h2><div className="small muted"><span className="mono">{c.reference_no || `#${c.id}`}</span>{c.type ? ` · ${c.type}` : ''}{c.source === 'scan' ? ' · scanned copy' : ''}</div></Box>}
+      actions={<Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+        {chip(STATUS, c.status)}
+        <Btn sm primary onClick={onOpen}>Open contract</Btn>
+      </Box>}>
+      <FactGrid min={170} items={[
+        ['Counterparty', c.party || '—', c.role],
+        ['Category', c.category?.name || '—', c.category?.code],
+        ['Effective from', c.effective_date ? fmtD(c.effective_date) : '—'],
+        ['Valid until', c.expiry_date ? fmtD(c.expiry_date) : '—'],
+        ['Signatures', c.signatories_total ? `${c.signed} of ${c.signatories_total}` : '—'],
+        ['Value', c.value || '—'],
+      ]} />
+    </Panel>
+  )
+}
+
+/* The contract as Trust Legal shows it: title, status and "type · party · signed", the current stage, then the contract
+   document itself (the same pages — contract body, attachments, signature page — as Trust Legal's PDF), then every
+   detail entered, the signatories, documents and history. Read-only. */
+function ContractPage({ c, onBack }) {
+  const [d, setD] = useState(null), [err, setErr] = useState('')
+  useEffect(() => { let live = true; callApi('legalContract', c.id).then(r => live && setD(r.data), e => live && setErr(e.message)); return () => { live = false } }, [c.id])
+  const x = d || c
+  const [stage, stageNote] = STAGE[x.status] || [STATUS[x.status]?.[0] || x.status, '']
+  return (
+    <Stack gap={2}>
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
+        <Box component="button" type="button" onClick={onBack} aria-label="All contracts" title="All contracts"
+          sx={{ width: 34, height: 34, mt: 0.5, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: '8px', border: '1px solid var(--line)', bgcolor: 'var(--surface)', cursor: 'pointer', font: 'inherit', fontSize: 18, color: 'var(--muted)', '&:hover': { color: 'var(--accent)' } }}>←</Box>
+        <Box sx={{ flex: 1, minWidth: 220 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+            <Box component="h2" sx={{ m: 0, fontFamily: SERIF, fontWeight: 600, fontSize: { xs: 22, sm: 27 }, lineHeight: 1.2 }}>{x.title}</Box>
+            {chip(STATUS, x.status)}
+          </Box>
+          <div className="small muted" style={{ marginTop: 4 }}>{[x.type, x.party, x.signatories_total ? `${x.signed}/${x.signatories_total} signed` : ''].filter(Boolean).join(' · ')}</div>
+        </Box>
+        {x.has_document ? (
+          <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+            <Btn component="a" href={docUrl(x.id)} target="_blank" rel="noopener">Open in new tab</Btn>
+            <Btn primary component="a" href={docUrl(x.id, 'document', true)}>Download PDF</Btn>
+          </Box>
+        ) : null}
+      </Box>
+
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.5, border: '1px solid var(--line)', borderRadius: 'var(--r)', bgcolor: 'color-mix(in srgb, var(--accent) 5%, var(--surface))' }}>
+        <Box sx={{ width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', border: '2px solid var(--accent)', color: 'var(--accent)', fontSize: 15, flexShrink: 0 }}>◎</Box>
+        <div style={{ minWidth: 0 }}>
+          <div className="eyebrow" style={{ fontSize: 11, letterSpacing: '.12em' }}>Current stage</div>
+          <b>{stage}</b>{stageNote ? <span className="small muted"> — {stageNote}</span> : null}
+        </div>
+        <Box sx={{ ml: 'auto', textAlign: 'right', display: { xs: 'none', sm: 'block' } }} className="small muted">
+          <span className="mono">{x.reference_no || `#${x.id}`}</span>{x.property ? <div>{x.property.name}{x.property.code ? ` · ${x.property.code}` : ''}</div> : null}
+        </Box>
+      </Box>
+
+      {x.has_document ? (
+        <Box sx={{ border: '1px solid var(--line)', borderRadius: 'var(--r)', overflow: 'hidden', bgcolor: '#F4F1EA' }}>
+          <Box component="iframe" title={`${x.title} — contract`} src={docUrl(x.id) + '#view=FitH&navpanes=0'} sx={{ display: 'block', width: '100%', height: { xs: '70vh', md: '88vh' }, border: 0 }} />
+        </Box>
+      ) : <Empty panel>This contract has no document yet.</Empty>}
+
+      {err ? <div className="small" style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <div className="small muted">Loading details…</div> : <Details d={d} />}
+    </Stack>
+  )
+}
+
+function Details({ d }) {
+  return (
+    <Stack gap={2}>
+      <Section title="Contract">
+        <Facts items={[
+          ['Reference', <span key="r" className="mono">{d.reference_no || `#${d.id}`}</span>],
+          ['Title', d.title], ['Category', d.category ? `${d.category.code} · ${d.category.name}` : null], ['Type', d.type],
+          d.subtype ? ['Sub-type / variant', d.subtype] : null,
+          ['Counterparty', d.party], ['Role', d.role], ['Status', chip(STATUS, d.status)],
+          ['Effective from', d.effective_date ? fmtD(d.effective_date) : null], ['Valid until', d.expiry_date ? fmtD(d.expiry_date) : null],
+          d.value ? ['Value', d.value] : null,
+          ['Property', d.property ? `${d.property.name}${d.property.code ? ` — ${d.property.code}` : ''}` : null],
+          d.parent ? ['Linked parent', `${d.parent.reference_no || ''} ${d.parent.title}`.trim()] : null,
+          ['Admin approval', d.admin_verified ? `Approved${d.admin_verified_at ? ` · ${fmtDT(d.admin_verified_at)}` : ''}` : 'Not yet'],
+          d.admin_notes ? ['Admin notes', d.admin_notes] : null,
+          ['Created', d.created_at ? fmtDT(d.created_at) : null], ['Last changed', d.updated_at ? fmtDT(d.updated_at) : null],
+        ]} />
+      </Section>
+
+      {(d.sections || []).map(s => (
+        <Section key={s.key} title={s.title}><Facts items={s.fields.map(f => [f.label, f.value])} /></Section>
+      ))}
+
+      <Section title="Documents">
+        {d.has_document || d.files?.length ? (
+          <Box sx={{ display: 'grid', gap: 1 }}>
+            {d.has_document ? <DocRow name={d.status === 'signed' && d.source !== 'scan' ? 'Executed contract (PDF)' : 'Contract document (PDF)'} view={docUrl(d.id)} down={docUrl(d.id, 'document', true)} /> : null}
+            {(d.files || []).map(f => <DocRow key={f.id} name={f.name} sub={kb(f.size)} view={docUrl(d.id, `files/${encodeURIComponent(f.id)}`)} down={docUrl(d.id, `files/${encodeURIComponent(f.id)}`, true)} />)}
+          </Box>
+        ) : <span className="muted small">No documents.</span>}
+      </Section>
+
+      {d.signatories?.length ? (
+        <Section title="Signatories">
+          <Box sx={{ display: 'grid', gap: 1 }}>
+            {d.signatories.map((s, i) => (
+              <Box key={i} sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5, flexWrap: 'wrap', alignItems: 'center', py: 0.75, borderBottom: '1px solid var(--line)', '&:last-child': { borderBottom: 0 } }}>
+                <div><b>{s.name}</b> <span className="small muted">· {s.role}</span><div className="small muted">{[s.email, s.phone].filter(Boolean).join(' · ')}</div></div>
+                <div style={{ textAlign: 'right' }}>{chip(SIG, s.status)}{s.signed_at ? <div className="small muted">{fmtDT(s.signed_at)}</div> : null}</div>
+              </Box>
+            ))}
+          </Box>
+        </Section>
+      ) : null}
+
+      {d.reviews?.length ? (
+        <Section title="Legal review">
+          <Facts items={d.reviews.map(r => [`Round ${r.version || ''}`.trim(), `${r.reviewer || ''} · ${r.decision ? (r.decision === 'approved' ? 'Approved' : 'Changes requested') : r.status}${r.at ? ` · ${fmtDT(r.at)}` : ''}`])} />
+        </Section>
+      ) : null}
+
+      {d.history?.length ? (
+        <Section title="History">
+          <Box sx={{ display: 'grid', gap: 0.5, maxHeight: 260, overflowY: 'auto' }}>
+            {d.history.map((h, i) => <div key={i} className="small"><span className="muted">{h.at ? fmtDT(h.at) : ''}</span> · {h.activity}{h.by ? <span className="muted"> — {h.by}</span> : null}</div>)}
+          </Box>
+        </Section>
+      ) : null}
+    </Stack>
+  )
+}
+
+function DocRow({ name, sub, view, down }) {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap', p: 1, border: '1px solid var(--line)', borderRadius: '8px' }}>
+      <div style={{ minWidth: 0 }}><b style={{ wordBreak: 'break-word' }}>{name}</b>{sub ? <span className="small muted"> · {sub}</span> : null}</div>
+      <Box sx={{ display: 'flex', gap: 1 }}>
+        <Btn sm component="a" href={view} target="_blank" rel="noopener">Open</Btn>
+        <Btn sm ghost component="a" href={down}>Download</Btn>
+      </Box>
+    </Box>
+  )
+}

@@ -95,6 +95,9 @@ export const api = createApi({
     terminationClose: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination/close`, method: 'POST', body: {} }) }),
     terminationWithdraw: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination`, method: 'DELETE' }) }),
     ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
+    /* a property's Contracts tab: read live from Trust Legal (nothing is stored here) */
+    legalContracts: b.mutation({ query: propertyId => ({ url: `/legal/contracts?propertyId=${encodeURIComponent(propertyId)}`, method: 'GET' }) }),
+    legalContract: b.mutation({ query: id => ({ url: `/legal/contracts/${encodeURIComponent(id)}`, method: 'GET' }) }),
     ledgertraceSync: b.mutation({ query: ({ id, ref }) => ({ url: `/ledgertrace/sync/${encodeURIComponent(id)}`, method: 'POST', body: ref ? { ref } : {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     ledgertraceSyncMonth: b.mutation({ query: body => ({ url: '/ledgertrace/sync', method: 'POST', body }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     ledgertraceVendors: b.mutation({ query: () => ({ url: '/ledgertrace/vendors', method: 'GET' }) }), // a mutation: always the live list

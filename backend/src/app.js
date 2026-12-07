@@ -17,6 +17,7 @@ import importRouter from './routes/import.js'
 import provisioningRouter from './routes/provisioning.js'
 import { notFoundRoute, errorHandler } from './middleware/errors.js'
 import ledgertraceRouter from './routes/ledgertrace.js'
+import legalRouter from './routes/legal.js'
 
 if (!env.auth.jwtSecret) throw new Error('JWT_SECRET must be set in production.')
 
@@ -37,6 +38,7 @@ app.use('/api/provisioning', provisioningRouter)
 
 // Ledger Trace (payments): status from Ledger Trace (key-checked) and staff "Send again"
 app.use('/api/ledgertrace', ledgertraceRouter)
+app.use('/api/legal', legalRouter) // Trust Legal: property list out, each property's contracts in
 
 // Signed-in users only
 app.use('/api/users', usersRouter)

@@ -33,6 +33,13 @@ export const env = {
     /** First rent month sent (YYYY-MM). Earlier months were handled in Ledger Trace by hand and are never sent, so nothing is entered twice. Blank = from the current month. */
     from: /^\d{4}-\d{2}$/.test(process.env.LEDGERTRACE_FROM || '') ? process.env.LEDGERTRACE_FROM : '',
   },
+  /** Trust Legal (contracts): it reads the property list from here (/api/legal/properties) and the property's Contracts tab
+      reads that property's contracts from it. One shared key both ways: Trust Legal's TRUSPACE_API_KEY. */
+  trustlegal: {
+    url: process.env.TRUSTLEGAL_URL || '', // e.g. https://legal.mytrustlab.co.in — blank = not connected
+    apiKey: process.env.TRUSTLEGAL_API_KEY || '',
+    timeoutMs: (Number(process.env.TRUSTLEGAL_TIMEOUT) || 30) * 1000,
+  },
   /** Outgoing mail over SMTP; with no host, mails are logged instead of sent (development, tests). */
   mail: {
     host: process.env.NODE_ENV === 'test' ? '' : (process.env.MAIL_HOST || ''),
