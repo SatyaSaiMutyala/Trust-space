@@ -2,7 +2,8 @@
    the bottom is pressed. Choose what to raise (rent, maintenance — a separate invoice, for leases with fixed monthly
    maintenance — or both), the months (any earlier month too) with the invoice date for each (default the 1st; any date, earlier ones
    too), and every owner or chosen ones. The server skips anything already invoiced, draft leases, rent-free months
-   and closed terminations, and says why; the result stays in the drawer. */
+   and closed terminations, and says why. When invoices are raised the drawer closes (the toast says what was raised);
+   when nothing is raised it stays open with the reasons. */
 import { useMemo, useState } from 'react'
 import Box from '@mui/material/Box'
 import { S, prop, closeDrawer, toast } from '../../store/store'
@@ -62,6 +63,8 @@ export default function RentGenerateDrawer() {
       const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: picked }) }
       const r = await callApi('invoicesGenerate', body)
       toast(r.message, r.data?.created?.length ? 'success' : 'info')
+      // invoices raised → close and show them; nothing raised → stay open with the reasons
+      if (r.data?.created?.length) { await done(); return }
       setResult({ message: r.message, ...r.data })
     } catch (e) { toast(e.message, 'error') } finally { setBusy(false) }
   }

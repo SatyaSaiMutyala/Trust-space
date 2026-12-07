@@ -295,6 +295,7 @@ export default function LeaseDetail({ L }) {
         ]} /></Section>
         <Section title="Charges, tax & registration"><FactGrid items={[
           ['Maintenance', L.maintType, L.maint ? `${inr(L.maint)}/month${L.maintEsc ? ' · escalates with rent' : ''}` : null],
+          ...(L.maintType === 'Fixed monthly' ? [['Maintenance paid to', L.maintTo ? (owner(L.maintTo)?.name || 'Unknown person') : 'Each owner, by their share', L.maintTo && owner(L.maintTo)?.vendorCode ? owner(L.maintTo).vendorCode : null]] : []),
           ['Electricity', L.elec, null],
           ['GST on rent', isMulti(L) ? 'Per owner' : { Forward: '18% on invoice', RCM: '18% under RCM', None: 'Not applicable' }[L.gstMode] || L.gstMode, isMulti(L) ? 'See owners & share of payments' : GST_TXT[L.gstMode]],
           ['TDS on rent', L.tds ? (isMulti(L) ? '10%' : !panValid(owner(L.ownerId)) ? <span key="t" style={{ color: 'var(--bad)' }}>20% — no valid PAN</span> : `${tdsRate(L.ownerId, CUR + '-01')}%`) : 'Not deducted',
