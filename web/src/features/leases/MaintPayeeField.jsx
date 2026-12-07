@@ -22,6 +22,7 @@ const filter = createFilterOptions({ limit: 60, stringify: v => `${v.code} ${v.n
 
 export default function MaintPayeeField({ L }) {
   const [value, setValue] = useState(L.maintTo || '')
+  const [pick, setPick] = useState(0) // bumped to re-draw the dropdown with a newly added person chosen
   const [open, setOpen] = useState(false) // the "New maintenance person" pop-up
   const [f, setF] = useState(BLANK)
   const [busy, setBusy] = useState(false)
@@ -69,17 +70,20 @@ export default function MaintPayeeField({ L }) {
         try { const r = await callApi('ledgertraceVendorMap', { map: { [saved.id]: code } }); toast(r.message, 'success'); await refreshRecord('owners', saved.id) }
         catch (e) { toast(`${v.name} was added, but the vendor code was not set: ${e.message} Set it in Owners → Map Ledger Trace vendors.`, 'warning') }
       }
-      setValue(saved.id); setF(BLANK); setOpen(false)
+      setValue(saved.id); setPick(k => k + 1); setF(BLANK); setOpen(false)
     } finally { setBusy(false) }
   }
 
   return (
     <>
-      <Cell sx={{ display: 'grid', gap: 0.75, alignContent: 'start' }}>
-        <SelectInput grid={false} id="ls-mto" name="maintTo" label="Maintenance paid to" value={value} onChange={e => setValue(e.target.value)} options={options}
-          hint="Choose one person when the whole maintenance is paid to them — an owner of this lease, or a maintenance person (e.g. the building's maintenance contact)" />
-        {/* its own button, not an item in the dropdown: a native dropdown does not always report picking the same item twice */}
-        <Btn id="mp-open" sm onClick={() => setOpen(true)} sx={{ justifySelf: 'start' }}>＋ Add a maintenance person</Btn>
+      {/* one full-width row: the dropdown, and the add button beside it at the same height. The dropdown is left to the
+          browser (not held by React state), so picking a person always sticks; adding a person re-draws it with them chosen. */}
+      <Cell full>
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', flexDirection: { xs: 'column', sm: 'row' } }}>
+          <SelectInput key={pick} grid={false} id="ls-mto" name="maintTo" label="Maintenance paid to" defaultValue={value} onChange={e => setValue(e.target.value)} options={options}
+            hint="Blank = each owner gets their own maintenance share. Choose one person if the whole maintenance is paid to them." sx={{ flex: 1, width: '100%' }} />
+          <Btn id="mp-open" onClick={() => setOpen(true)} sx={{ height: 40, flexShrink: 0, whiteSpace: 'nowrap', mt: { xs: 0, sm: 0 } }}>＋ Add maintenance person</Btn>
+        </Box>
       </Cell>
       {/* a pop-up (portal): its events are kept from reaching the lease form around this field */}
       <Dialog open={open} onClose={() => (busy ? null : setOpen(false))} fullWidth maxWidth="md" aria-labelledby="mp-title"

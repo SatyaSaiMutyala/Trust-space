@@ -216,9 +216,9 @@ export default function LeaseFormDrawer({ d }) {
           <SectionTitle>5 · Other charges</SectionTitle>
           <SelectInput id="ls-mt" name="maintType" label="Maintenance" options={['Fixed monthly', 'Actuals', 'Included in rent', 'None']} defaultValue={L.maintType} />
           <TextInput id="ls-m" name="maint" label="Maintenance (₹/month)" type="number" min="0" defaultValue={L.maint || 0} hint="Charged from lease start, incl. rent-free period" />
-          <CheckField id="ls-me" name="maintEsc" label="Maintenance escalates with rent" defaultChecked={L.maintEsc} full={false} />
-          <MaintPayeeField L={L} />
           <SelectInput id="ls-el" name="elec" label="Electricity" options={['Actuals (sub-meter)', 'Direct DISCOM bill (TDPL)', 'Included in rent', 'Fixed monthly']} defaultValue={L.elec} />
+          <CheckField id="ls-me" name="maintEsc" label="Maintenance escalates with rent" defaultChecked={L.maintEsc} full={false} sx={{ alignSelf: 'center', alignItems: 'center' }} />
+          <MaintPayeeField L={L} />
 
           <SectionTitle>6 · GST &amp; TDS</SectionTitle>
           <SelectInput id="ls-gst" name="gstMode" label="GST on rent" options={[['Forward', 'Owner registered — 18% on invoice'], ['RCM', 'Owner unregistered — TrustLab pays 18% under RCM'], ['None', 'Not applicable']]} defaultValue={L.gstMode} />
