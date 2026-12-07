@@ -6,9 +6,13 @@ import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
 import Autocomplete, { createFilterOptions } from '@mui/material/Autocomplete'
 import TextField from '@mui/material/TextField'
+import Dialog from '@mui/material/Dialog'
+import DialogTitle from '@mui/material/DialogTitle'
+import DialogContent from '@mui/material/DialogContent'
+import DialogActions from '@mui/material/DialogActions'
 import { S, save, toast, refreshRecord } from '../../store/store'
 import { callApi } from '../../app/store'
-import { Cell, SelectInput, TextInput } from '../../components/form/Fields'
+import { SelectInput, TextInput } from '../../components/form/Fields'
 import { Btn } from '../../components/ui/Layout'
 import { leaseOwners } from '../../domain/lease'
 
@@ -19,22 +23,23 @@ const filter = createFilterOptions({ limit: 60, stringify: v => `${v.code} ${v.n
 
 export default function MaintPayeeField({ L }) {
   const [value, setValue] = useState(L.maintTo || '')
+  const [open, setOpen] = useState(false) // the "New maintenance person" pop-up
   const [f, setF] = useState(BLANK)
   const [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
   // Ledger Trace vendors for the vendor-code dropdown (loaded when the panel opens; typed by hand if Ledger Trace is off)
   const [vendors, setVendors] = useState(null), [vErr, setVErr] = useState('')
   useEffect(() => {
-    if (value !== NEW || vendors) return
+    if (!open || vendors) return
     callApi('ledgertraceVendors').then(r => setVendors(r.data || []), e => { setVErr(e.message); setVendors([]) })
-  }, [value, vendors])
+  }, [open, vendors])
   const usedBy = new Map(S.owners.filter(o => o.vendorCode).map(o => [o.vendorCode, o.name])) // one vendor per person
 
   // this lease's owners (current, from the saved lease), then maintenance persons not paid on another lease
   const onLease = L.id ? leaseOwners(L).map(o => S.owners.find(x => x.id === o.ownerId)).filter(Boolean) : []
   const elsewhere = new Set(S.leases.filter(x => x.id !== L.id && x.maintTo).map(x => x.maintTo))
   const persons = S.owners.filter(o => o.party === 'Maintenance' && (o.id === value || !elsewhere.has(o.id)))
-  const current = value && value !== NEW && !onLease.some(o => o.id === value) && !persons.some(o => o.id === value) ? S.owners.filter(o => o.id === value) : []
+  const current = value && !onLease.some(o => o.id === value) && !persons.some(o => o.id === value) ? S.owners.filter(o => o.id === value) : []
   const options = [
     ['', 'Each owner, by their maintenance share'],
     ...onLease.map(o => [o.id, `${label(o)} · owner`]),
@@ -66,20 +71,21 @@ export default function MaintPayeeField({ L }) {
         try { const r = await callApi('ledgertraceVendorMap', { map: { [saved.id]: code } }); toast(r.message, 'success'); await refreshRecord('owners', saved.id) }
         catch (e) { toast(`${v.name} was added, but the vendor code was not set: ${e.message} Set it in Owners → Map Ledger Trace vendors.`, 'warning') }
       }
-      setValue(saved.id); setF(BLANK)
+      setValue(saved.id); setF(BLANK); setOpen(false)
     } finally { setBusy(false) }
   }
 
   return (
     <>
-      <SelectInput id="ls-mto" name="maintTo" label="Maintenance paid to" value={value === NEW ? NEW : value} onChange={e => setValue(e.target.value)} options={options}
+      <SelectInput id="ls-mto" name="maintTo" label="Maintenance paid to" value={value} onChange={e => { if (e.target.value === NEW) setOpen(true); else setValue(e.target.value) }} options={options}
         hint="Choose one person when the whole maintenance is paid to them — an owner of this lease, or a maintenance person (e.g. the building's maintenance contact)" />
-      {value === NEW ? (
-        <Cell full>
-          <Box sx={{ border: '1px solid var(--line)', borderRadius: '12px', p: 2, bgcolor: 'var(--surface)' }}>
-            <b>New maintenance person</b>
-            <p className="small muted" style={{ margin: '2px 0 12px' }}>Paid this lease’s maintenance only — a payment voucher each month, no GST (as in Ledger Trace). Only what is needed to pay them.</p>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5 }}>
+      {/* a pop-up (portal): its events are kept from reaching the lease form around this field */}
+      <Dialog open={open} onClose={() => (busy ? null : setOpen(false))} fullWidth maxWidth="md" aria-labelledby="mp-title"
+        slotProps={{ paper: { sx: { borderRadius: '16px', bgcolor: 'var(--bg)' } } }}>
+        <DialogTitle id="mp-title" sx={{ fontFamily: 'var(--f-display)', fontWeight: 700, pb: 0.5 }}>New maintenance person</DialogTitle>
+        <DialogContent>
+          <p className="small muted" style={{ margin: '0 0 14px' }}>Paid this lease’s maintenance only — a payment voucher each month, no GST (as in Ledger Trace). Only what is needed to pay them.</p>
+          <Box component="form" id="f-mp" onSubmit={e => { e.preventDefault(); e.stopPropagation(); add() }} onChange={e => e.stopPropagation()} onInput={e => e.stopPropagation()} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, pt: 1 }}>
               <TextInput grid={false} id="mp-name" label="Name as per PAN *" value={f.name} onChange={set('name')} />
               <TextInput grid={false} id="mp-phone" label="Mobile *" type="tel" value={f.phone} onChange={set('phone')} placeholder="+91 98480 11223" />
               <TextInput grid={false} id="mp-pan" label="PAN" value={f.pan} onChange={set('pan')} upper maxLength={10} placeholder="ABCDE1234F" hint="For TDS, if any" />
@@ -101,14 +107,13 @@ export default function MaintPayeeField({ L }) {
               ) : (
                 <TextInput grid={false} id="mp-ven" label="Vendor code in Ledger Trace (optional)" value={f.vendorCode} onChange={set('vendorCode')} upper placeholder={vendors ? 'VEN-0517' : 'Loading vendors…'} hint={vErr ? `Ledger Trace list not available (${vErr}) — type the code, e.g. VEN-0517.` : 'If they are already a vendor there — maintenance syncs by this code. Blank: a new OWN code is given.'} />
               )}
-            </Box>
-            <Box sx={{ display: 'flex', gap: 1, mt: 1.5, justifyContent: 'flex-end' }}>
-              <Btn onClick={() => { setValue(L.maintTo || ''); setF(BLANK) }}>Cancel</Btn>
-              <Btn primary disabled={busy} onClick={add}>{busy ? 'Adding…' : 'Add and choose'}</Btn>
-            </Box>
           </Box>
-        </Cell>
-      ) : null}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Btn onClick={() => { setOpen(false); setF(BLANK) }} disabled={busy}>Cancel</Btn>
+          <Btn primary type="submit" form="f-mp" disabled={busy}>{busy ? 'Adding…' : 'Add and choose'}</Btn>
+        </DialogActions>
+      </Dialog>
     </>
   )
 }
