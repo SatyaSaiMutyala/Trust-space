@@ -12,11 +12,10 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogActions from '@mui/material/DialogActions'
 import { S, save, toast, refreshRecord } from '../../store/store'
 import { callApi } from '../../app/store'
-import { SelectInput, TextInput } from '../../components/form/Fields'
+import { Cell, SelectInput, TextInput } from '../../components/form/Fields'
 import { Btn } from '../../components/ui/Layout'
 import { leaseOwners } from '../../domain/lease'
 
-const NEW = '__new'
 const BLANK = { name: '', phone: '', pan: '', acctHolder: '', bankName: '', acctNo: '', ifsc: '', gstin: '', email: '', vendorCode: '' }
 const label = o => `${o.name}${o.vendorCode ? ' · ' + o.vendorCode : ''}`
 const filter = createFilterOptions({ limit: 60, stringify: v => `${v.code} ${v.name} ${v.gstin || ''}` })
@@ -44,7 +43,6 @@ export default function MaintPayeeField({ L }) {
     ['', 'Each owner, by their maintenance share'],
     ...onLease.map(o => [o.id, `${label(o)} · owner`]),
     ...[...persons, ...current].map(o => [o.id, `${label(o)} · maintenance person`]),
-    [NEW, '＋ Add a maintenance person…'],
   ]
 
   const add = async () => {
@@ -77,8 +75,12 @@ export default function MaintPayeeField({ L }) {
 
   return (
     <>
-      <SelectInput id="ls-mto" name="maintTo" label="Maintenance paid to" value={value} onChange={e => { if (e.target.value === NEW) setOpen(true); else setValue(e.target.value) }} options={options}
-        hint="Choose one person when the whole maintenance is paid to them — an owner of this lease, or a maintenance person (e.g. the building's maintenance contact)" />
+      <Cell sx={{ display: 'grid', gap: 0.75, alignContent: 'start' }}>
+        <SelectInput grid={false} id="ls-mto" name="maintTo" label="Maintenance paid to" value={value} onChange={e => setValue(e.target.value)} options={options}
+          hint="Choose one person when the whole maintenance is paid to them — an owner of this lease, or a maintenance person (e.g. the building's maintenance contact)" />
+        {/* its own button, not an item in the dropdown: a native dropdown does not always report picking the same item twice */}
+        <Btn id="mp-open" sm onClick={() => setOpen(true)} sx={{ justifySelf: 'start' }}>＋ Add a maintenance person</Btn>
+      </Cell>
       {/* a pop-up (portal): its events are kept from reaching the lease form around this field */}
       <Dialog open={open} onClose={() => (busy ? null : setOpen(false))} fullWidth maxWidth="md" aria-labelledby="mp-title"
         slotProps={{ paper: { sx: { borderRadius: '16px', bgcolor: 'var(--bg)' } } }}>
