@@ -9,13 +9,14 @@ import { S, prop, closeDrawer, toast } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { TODAY, perAdd, perLabel, fy, inr, fmtD } from '../../domain/utils'
-import { leasesOfOwner, leaseState, allLeaseOwners } from '../../domain/lease'
+import { leasesOfOwner, leaseState, ownerShare } from '../../domain/lease'
 import DrawerLayout from '../../components/app/DrawerLayout'
 import { Btn, Panel } from '../../components/ui/Layout'
 
 const thisMonth = TODAY.slice(0, 7)
-/** Fixed monthly maintenance on the lease, with a share for this owner (now or in its history). */
-const hasMaint = (L, oid) => L.maintType === 'Fixed monthly' && +L.maint > 0 && allLeaseOwners(L).some(o => o.ownerId === oid && (o.maint === undefined || +o.maint > 0))
+/** This owner's own monthly maintenance on the lease (their share of the fixed monthly amount, as set per owner on the
+ *  lease) — 0 when the lease has none or their share is 0 (e.g. co-owners where only one is paid maintenance). */
+const maintOf = (L, oid) => !(L.maintType === 'Fixed monthly' && +L.maint > 0) ? 0 : L.maintTo ? (L.maintTo === oid ? +L.maint : 0) : Math.round(+L.maint * ownerShare(L, oid, 'maint', thisMonth))
 const fyStart = p => { const y = +p.slice(0, 4), m = +p.slice(5, 7); return `${m >= 4 ? y : y - 1}-04` }
 
 const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRadius: 99, cursor: 'pointer', border: '1.5px solid', borderColor: on ? 'var(--accent, #1d7a3e)' : 'var(--line)', bgcolor: on ? 'color-mix(in srgb, var(--accent, #1d7a3e) 12%, var(--surface))' : 'var(--surface)', fontWeight: on ? 600 : 400, color: 'inherit' })
@@ -37,8 +38,9 @@ export default function RentGenerateDrawer() {
   // share of fixed monthly maintenance on such a lease (the only maintenance that is generated)
   const maintOnly = types.length === 1 && types[0] === 'Maintenance'
   const owners = useMemo(() => S.owners.map(o => {
-    const ls = leasesOfOwner(o.id).filter(L => L.status !== 'Draft' && (!maintOnly || hasMaint(L, o.id)))
-    return { id: o.id, name: o.name, vendor: o.vendorCode || '', party: o.party, pan: o.pan || '', places: ls.map(L => `${prop(L.propertyId)?.name || L.propertyId} (${leaseState(L)})${maintOnly ? ` · maintenance ${inr(+L.maint)}/month` : ''}`).join(', '), n: ls.length }
+    const mine = leasesOfOwner(o.id); const ls = [...mine, ...S.leases.filter(L => L.maintTo === o.id && !mine.includes(L))] // incl. leases whose maintenance is paid to them
+      .filter(L => L.status !== 'Draft' && (maintOf(L, o.id) > 0 || (!maintOnly && mine.includes(L))))
+    return { id: o.id, name: o.name, vendor: o.vendorCode || '', party: o.party, pan: o.pan || '', places: ls.map(L => `${prop(L.propertyId)?.name || L.propertyId} (${leaseState(L)})${maintOnly ? ` · maintenance ${inr(maintOf(L, o.id))}/month${maintOf(L, o.id) < +L.maint ? ` (their share of ${inr(+L.maint)})` : ''}` : ''}`).join(', '), n: ls.length }
   }).filter(o => o.n).sort((a, b) => a.name.localeCompare(b.name)), [maintOnly])
   const picked = chosen.filter(id => owners.some(o => o.id === id)) // owners hidden by the filter are not sent
   const shown = owners.filter(o => !q || `${o.name} ${o.vendor} ${o.pan} ${o.places}`.toLowerCase().includes(q.toLowerCase()))

@@ -1545,5 +1545,16 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-10'], dates: { '2027-10': '2027-02-30' } })).status, 400)
   assert.equal((await call('POST', '/invoices/generate', { periods: ['2027-10'], ownerIds: [] })).status, 400)
   assert.equal((await call('POST', '/invoices/generate', { leaseIds: [] })).status, 400)
+  // maintenance paid to one payee: the whole amount to them alone (even someone not on the lease), nobody else
+  assert.equal((await call('PATCH', '/leases/l5', { maintTo: 'nobody' })).status, 400)
+  assert.equal((await call('PATCH', '/leases/l5', { maintTo: 'o2' })).status, 200)
+  const mt = await call('POST', '/invoices/generate', { periods: ['2026-07'], types: ['Maintenance'], leaseIds: ['l5'] })
+  assert.equal(mt.status, 200, mt.body.message)
+  const mts = (await call('GET', '/invoices?leaseId=l5&period=2026-07&type=Maintenance&limit=10')).body.data
+  assert.deepEqual(mts.map(i => i.ownerId), ['o2'], 'one invoice, to the payee alone'); assert.ok(mts[0].base >= 2500, 'the full maintenance')
+  const onlyPayee = await call('POST', '/invoices/generate', { periods: ['2026-06'], types: ['Maintenance'], ownerIds: ['o2'] })
+  const refL5 = (await call('GET', '/leases/l5')).body.data.ref
+  assert.ok(onlyPayee.body.data.created.some(c => c.leaseRef === refL5), 'choosing the payee finds the lease they are paid maintenance on')
+  assert.equal((await call('PATCH', '/leases/l5', { maintTo: '' })).status, 200)
   assert.equal(typeof runIfDue, 'function')
 })

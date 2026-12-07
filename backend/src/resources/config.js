@@ -54,7 +54,7 @@ export const RESOURCES = [
     // party: Owner = on the agreement; Co-share = paid a share of the rent (TDS on their PAN) but not on the agreement, no invoice, no GST
     enums: { kind: ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust'], panStatus: ['Valid', 'Inoperative', 'Not verified', ''], party: ['Owner', 'Co-share', ''] },
     refs: { partnerId: 'partners' },
-    dependents: [['properties', 'ownerId', 'property'], ['leases', ['ownerId', 'owners.ownerId'], 'lease']], // incl. leases where they are a co-owner
+    dependents: [['properties', 'ownerId', 'property'], ['leases', ['ownerId', 'owners.ownerId', 'maintTo'], 'lease']], // incl. leases where they are a co-owner or the maintenance payee
   },
   {
     path: 'leases', model: 'Lease', singular: 'lease', plural: 'leases',
@@ -67,7 +67,7 @@ export const RESOURCES = [
     labels: { status: 'Agreement status' },
     enums: { status: ['Draft', 'Active'], gstMode: ['Forward', 'RCM', 'None'], payTiming: ['Advance', 'Arrears'] },
     numbers: ['rent', 'deposit', 'escPct', 'escAdd', 'escEvery', 'lockIn', 'lockInLessor', 'notice', 'noticeLessor', 'fitout', 'maint', 'advanceRent', 'advanceMonths', 'brokerage', 'stamp', 'dueDay'],
-    refs: { propertyId: 'properties', ownerId: 'owners' },
+    refs: { propertyId: 'properties', ownerId: 'owners', maintTo: 'owners' }, // maintTo: the one payee of the whole maintenance (blank = split by owner shares)
     unique: [['ref']],
     indexes: ['ownerId', 'owners.ownerId'],
     dependents: [['invoices', 'leaseId', 'invoice'], ['inspections', 'leaseId', 'inspection']],

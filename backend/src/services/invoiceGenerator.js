@@ -52,7 +52,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error('period must look like 2026-11')
   status = status || env.invoices.autoStatus
   const [leases, owners, existing] = await Promise.all([
-    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(leaseIds ? { _id: { $in: leaseIds } } : {}), ...(ownerIds ? { $or: [{ ownerId: { $in: ownerIds } }, { 'owners.ownerId': { $in: ownerIds } }] } : {}) }).lean(),
+    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(leaseIds ? { _id: { $in: leaseIds } } : {}), ...(ownerIds ? { $or: [{ ownerId: { $in: ownerIds } }, { 'owners.ownerId': { $in: ownerIds } }, { maintTo: { $in: ownerIds } }] } : {}) }).lean(),
     models.owners.find({}).lean(),
     models.invoices.find({ type: { $in: types }, period, status: { $ne: 'Rejected' } }, { leaseId: 1, ownerId: 1, number: 1, type: 1 }).lean(),
   ])
@@ -67,7 +67,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
   }
   const chosen = ownerIds ? new Set(ownerIds) : null
   if (chosen) { // chosen owners with no running lease this month say so
-    const on = new Set(leases.flatMap(L => [L.ownerId, ...(L.owners || []).map(o => o.ownerId)]))
+    const on = new Set(leases.flatMap(L => [L.ownerId, ...(L.owners || []).map(o => o.ownerId), ...(L.maintTo ? [L.maintTo] : [])]))
     for (const id of ownerIds.filter(id => !on.has(id))) skipped.push({ leaseRef: '—', owner: ownerById[id]?.name || id, reason: 'No running lease this month' })
   }
   let ltDown = '' // set at the first failed send: the rest of the run is marked not sent instead of each waiting on Ledger Trace
@@ -84,13 +84,17 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
       const rent = type === 'Rent'
       if (!rent && !fixedMaint) continue // no fixed maintenance on this lease: nothing to bill (actuals are raised by hand)
       if (rent && !row.ch) { skipped.push({ leaseRef: L.ref, type, reason: 'Rent-free month' }); continue }
-      for (const s of row.split) {
+      // maintenance paid to one payee (lease → "Maintenance paid to"): the whole month's maintenance to them alone — an
+      // owner on the lease (their GST status), or anyone else in Owners (a payment voucher if a co-share, no GST)
+      const payee = !rent && L.maintTo ? row.split.find(x => x.ownerId === L.maintTo) : null
+      const split = rent || !L.maintTo ? row.split : [{ ownerId: L.maintTo, maint: row.maint, mode: payee ? payee.mode : 'None', role: payee ? payee.role : (ownerById[L.maintTo]?.party === 'Co-share' ? 'coShare' : 'owner') }]
+      for (const s of split) {
         if (chosen && !chosen.has(s.ownerId)) continue // only the owners chosen
         const O = ownerById[s.ownerId]; const who = O?.name || s.ownerId
         if (!O) { skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Owner record missing' }); continue }
         if (have.has(`${type}|${L._id}|${s.ownerId}`)) { skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Already invoiced' }); continue }
         const base = rent ? s.rent - s.adj : s.maint
-        if (base <= 0) { if (rent) skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Fully adjusted against advance rent' }); continue } // an owner with no maintenance share: nothing to say
+        if (base <= 0) { if (rent && s.rent > 0) skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Fully adjusted against advance rent' }); continue } // no share of it (e.g. a maintenance-only payee): nothing to say
         const date = invDate || period + '-01'
         const due = row.due && row.due >= date ? row.due : addDays(date, 7)
         const notes = rent ? (row.notes || []).filter(n => !/^Rent-free/.test(n)) : []
