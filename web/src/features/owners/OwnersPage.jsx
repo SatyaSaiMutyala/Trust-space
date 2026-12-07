@@ -71,7 +71,7 @@ export default function OwnersPage() {
               const rent = ls.filter(l => !['Draft', 'Terminated'].includes(leaseState(l)) && leaseOf(l.propertyId) === l).reduce((s, l) => s + rentFor(l, CUR) * ownerShare(l, o.id, 'rent'), 0)
               return (
                 <TableRow key={o.id}>
-                  <TableCell sx={{ minWidth: 120 }}><b>{o.name}</b><div className="small muted">{o.kind}{o.party === 'Co-share' ? <> · <StatusChip label="Co-share" k="info" /></> : null}</div></TableCell>
+                  <TableCell sx={{ minWidth: 120 }}><b>{o.name}</b><div className="small muted">{o.kind}{o.party === 'Co-share' ? <> · <StatusChip label="Co-share" k="info" /></> : o.party === 'Maintenance' ? <> · <StatusChip label="Maintenance" k="info" /></> : null}</div></TableCell>
                   <TableCell className="small"><span style={NW}>{o.phone}</span>{o.whatsapp && o.whatsapp !== o.phone ? <><br /><span style={NW}>WA {o.whatsapp}</span></> : null}<br /><Email v={o.email} /></TableCell>
                   <TableCell className="small" sx={{ minWidth: 120 }}>{o.emergency?.phone ? <>{o.emergency.name || ''}{o.emergency.rel ? ' (' + o.emergency.rel + ')' : ''}<br /><span style={NW}>{o.emergency.phone}</span></> : <span className="muted">Not set</span>}</TableCell>
                   <TableCell className="mono small">{o.pan || '—'}<br />{o.party === 'Co-share' ? 'No GST (co-share)' : o.gstin || 'GST unregistered'}{o.vendorCode ? <><br /><span title={`Ledger Trace vendor${o.vendorName ? ': ' + o.vendorName : ''}`}>LT {o.vendorCode}</span></> : null}</TableCell>

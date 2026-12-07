@@ -50,9 +50,10 @@ export const RESOURCES = [
     serverOnly: ['vendorCode', 'vendorName', 'vendorMapped'],
     sort: { name: 1 },
     required: [['name', 'Owner name']],
-    labels: { kind: 'Owner type', panStatus: 'PAN status', party: 'Owner or co-share', vendorCode: 'Vendor code' },
-    // party: Owner = on the agreement; Co-share = paid a share of the rent (TDS on their PAN) but not on the agreement, no invoice, no GST
-    enums: { kind: ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust'], panStatus: ['Valid', 'Inoperative', 'Not verified', ''], party: ['Owner', 'Co-share', ''] },
+    labels: { kind: 'Owner type', panStatus: 'PAN status', party: 'Owner, co-share or maintenance person', vendorCode: 'Vendor code' },
+    // party: Owner = on the agreement; Co-share = paid a share of the rent (TDS on their PAN) but not on the agreement, no invoice, no GST;
+    // Maintenance = a maintenance person (e.g. the building's maintenance contact), paid a lease's maintenance only (lease.maintTo) — a payment voucher, no GST
+    enums: { kind: ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust'], panStatus: ['Valid', 'Inoperative', 'Not verified', ''], party: ['Owner', 'Co-share', 'Maintenance', ''] },
     refs: { partnerId: 'partners' },
     dependents: [['properties', 'ownerId', 'property'], ['leases', ['ownerId', 'owners.ownerId', 'maintTo'], 'lease']], // incl. leases where they are a co-owner or the maintenance payee
   },

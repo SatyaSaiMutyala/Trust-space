@@ -1555,6 +1555,14 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   const onlyPayee = await call('POST', '/invoices/generate', { periods: ['2026-06'], types: ['Maintenance'], ownerIds: ['o2'] })
   const refL5 = (await call('GET', '/leases/l5')).body.data.ref
   assert.ok(onlyPayee.body.data.created.some(c => c.leaseRef === refL5), 'choosing the payee finds the lease they are paid maintenance on')
+  // a maintenance person (not an owner): a payment voucher, no GST
+  const mp = await call('POST', '/owners', { name: 'K Seshrao', party: 'Maintenance', kind: 'Individual', phone: '+91 90000 00001', pan: 'HUOPK9879Q', acctNo: '123456789012', ifsc: 'ICIC0001234' })
+  assert.equal(mp.status, 201, mp.body.message); assert.match(mp.body.data.vendorCode, /^OWN-\d{4}$/)
+  assert.equal((await call('PATCH', '/leases/l5', { maintTo: mp.body.data.id })).status, 200)
+  await call('POST', '/invoices/generate', { periods: ['2026-05'], types: ['Maintenance'], leaseIds: ['l5'] })
+  const mv = (await call('GET', '/invoices?leaseId=l5&period=2026-05&type=Maintenance&limit=10')).body.data
+  assert.deepEqual(mv.map(i => [i.ownerId, i.voucher, i.gst]), [[mp.body.data.id, true, 0]], 'the maintenance person alone, by payment voucher, no GST')
+  assert.match(mv[0].desc, /^Maintenance for May 2026/)
   assert.equal((await call('PATCH', '/leases/l5', { maintTo: '' })).status, 200)
   assert.equal(typeof runIfDue, 'function')
 })

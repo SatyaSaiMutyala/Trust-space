@@ -21,7 +21,7 @@ export async function deriveInvoice(rec, existing, { models }) {
   if (!L) return rec
   const lease = { ...L, id: L._id }; const owner = O ? { ...O, id: O._id } : undefined
   const ctx = makeCtx({ today: new Date().toISOString().slice(0, 10), ownerOf: () => owner })
-  const voucher = owner?.party === 'Co-share' // a co-share raises no invoice: this record is their rent payment voucher, never with GST
+  const voucher = ['Co-share', 'Maintenance'].includes(owner?.party) // a co-share or maintenance person raises no invoice: this record is their payment voucher, never with GST
   const gstOn = gstFlag(rec) && !!owner?.gstin && !voucher // GST can only be charged by a registered owner
   const c = calc(lease, rec.type, rec.base, rec.period, gstOn, rec.ownerId, ctx)
   return { ...rec, voucher, base: c.base, gst: voucher ? 0 : c.gst, rcm: voucher ? 0 : c.rcm, tds: c.tds, tdsRate: c.tdsRate, total: c.base + (voucher ? 0 : c.gst), net: c.base + (voucher ? 0 : c.gst) - c.tds, computedBy: 'server' }

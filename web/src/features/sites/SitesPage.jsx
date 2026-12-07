@@ -6,6 +6,10 @@
  * The Pipeline board and Compare views need every site, so they keep using S.sites.
  */
 import { useEffect, useRef } from 'react'
+import TabBar from '../../components/ui/TabBar'
+import ViewKanbanOutlined from '@mui/icons-material/ViewKanbanOutlined'
+import ViewListOutlined from '@mui/icons-material/ViewListOutlined'
+import CompareArrowsOutlined from '@mui/icons-material/CompareArrowsOutlined'
 import Box from '@mui/material/Box'
 import TableHead from '@mui/material/TableHead'
 import TableBody from '@mui/material/TableBody'
@@ -17,7 +21,7 @@ import { reqOf, reqLoc, siteLoc, siteStage, reqState, siteScore, rentPsf, catchI
 import { SITE_STAGES, FR_STAGES, IN_PROG, SITE_PURPOSE, verdictK } from '../../domain/constants'
 import { inr, fmtD, by } from '../../domain/utils'
 import { PageHead, Btn, TableCard, ClickRow, Empty } from '../../components/ui/Layout'
-import { StatusChip, Badge, Seg } from '../../components/ui/Status'
+import { StatusChip, Badge } from '../../components/ui/Status'
 import { SelectInput } from '../../components/form/Fields'
 import { SampleBanner } from '../../components/app/Banners'
 import { useServerList } from '../../components/list/useServerList'
@@ -169,8 +173,8 @@ export default function SitesPage() {
       </section>
       <h2>{curReq ? `Sites for ${curReq.code} · ${curReq.purpose}, ${curReq.area}` : 'Scouted sites'}</h2>
       <Box className="filters" sx={viewBarSx}>
-        <Seg role="tablist" itemRole="tab" ariaLabel="View" value={mode} onChange={siteMode}
-          options={[['board', 'Pipeline'], ['table', 'List'], ['compare', `Compare shortlist (${cmpSites.length})`]]} />
+        <TabBar ariaLabel="View" value={mode} onChange={siteMode}
+          tabs={[{ key: 'board', label: 'Pipeline', icon: <ViewKanbanOutlined /> }, { key: 'table', label: 'List', icon: <ViewListOutlined /> }, { key: 'compare', label: 'Compare shortlist', icon: <CompareArrowsOutlined />, count: cmpSites.length }]} />
         {curReq ? <Btn sm onClick={() => reqFilter(curReq.id)}>Show all sites</Btn> : null}
       </Box>
       {mode === 'board' ? board : mode === 'table' ? <SitesTable f={f} fs={fs} modelOk={modelOk} /> : <CompareSites list={cmpSites} />}

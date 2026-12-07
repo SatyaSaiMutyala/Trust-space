@@ -1,8 +1,11 @@
 /* TDS (prototype viewTds): monthly register, challans, returns & Form 16A, owner certificates & PAN.
    Register, returns, deductions and challans come from the API (GET /api/tds/report — computed on the server). */
 import Box from '@mui/material/Box'
-import Tabs from '@mui/material/Tabs'
-import Tab from '@mui/material/Tab'
+import TabBar from '../../components/ui/TabBar'
+import CalendarMonthOutlined from '@mui/icons-material/CalendarMonthOutlined'
+import ReceiptLongOutlined from '@mui/icons-material/ReceiptLongOutlined'
+import AssignmentTurnedInOutlined from '@mui/icons-material/AssignmentTurnedInOutlined'
+import BadgeOutlined from '@mui/icons-material/BadgeOutlined'
 import TableHead from '@mui/material/TableHead'
 import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
@@ -23,7 +26,7 @@ import SrLabel from '../invoices/SrLabel'
 import { tdsv, tdsTab, setTdsFy, tdsMonth, tdsChallan, tdsReturn, tds16, tdsCert, tdsQcsv } from './actions'
 import { useTdsReport } from './useTdsReport'
 
-const TABS = [['register', 'Monthly register'], ['challans', 'Challans'], ['returns', 'Returns & Form 16A'], ['certs', 'Owner certificates & PAN']]
+const TABS = [['register', 'Monthly register', <CalendarMonthOutlined key="i" />], ['challans', 'Challans', <ReceiptLongOutlined key="i" />], ['returns', 'Returns & Form 16A', <AssignmentTurnedInOutlined key="i" />], ['certs', 'Owner certificates & PAN', <BadgeOutlined key="i" />]]
 const NW = { whiteSpace: 'nowrap' }
 const fsx = { width: 'auto', minWidth: 120, '& .MuiInputBase-root': { fontSize: 14 }, '& select': { py: '7px' } }
 /* Prototype .kv (key/value list) — not in the global stylesheet. */
@@ -173,10 +176,7 @@ export default function TdsPage() {
           <Kpi label="Returns filed" value={`${qs.filter(q => q.st === 'Filed').length} / ${qs.filter(q => q.es.length).length}`} sub={`Form 16A issued ${qs.reduce((a, q) => a + q.issued, 0)} / ${qs.reduce((a, q) => a + q.owners.length, 0)}`} alert={qs.some(q => q.st === 'Overdue')} />
         </Kpis>
       </Refreshing>
-      <Tabs value={U.tab} onChange={(e, v) => tdsTab(v)} variant="scrollable" scrollButtons={false}
-        sx={{ '& .MuiTab-root': { color: 'var(--muted)', px: 1.5, minWidth: 0 }, '& .MuiTab-root.Mui-selected': { color: 'var(--ink)' }, '& .MuiTabs-indicator': { bgcolor: 'var(--accent)' }, '@media (max-width:760px)': { '& .MuiTab-root': { px: 1.75 } } }}>
-        {TABS.map(([k, l]) => <Tab key={k} value={k} label={l} disableRipple />)}
-      </Tabs>
+      <TabBar ariaLabel="TDS" value={U.tab} onChange={tdsTab} tabs={TABS.map(([k, l, ic]) => ({ key: k, label: l, icon: ic }))} />
       {body}
     </Stack>
   )

@@ -1,6 +1,14 @@
 /* Property detail — port of viewProperty (reference/TruSpace.html). */
-import Tabs from '@mui/material/Tabs'
-import Tab from '@mui/material/Tab'
+import TabBar from '../../components/ui/TabBar'
+import SummarizeOutlined from '@mui/icons-material/SummarizeOutlined'
+import DescriptionOutlined from '@mui/icons-material/DescriptionOutlined'
+import FolderOutlined from '@mui/icons-material/FolderOutlined'
+import AccountBalanceOutlined from '@mui/icons-material/AccountBalanceOutlined'
+import BuildOutlined from '@mui/icons-material/BuildOutlined'
+import FactCheckOutlined from '@mui/icons-material/FactCheckOutlined'
+import ChatOutlined from '@mui/icons-material/ChatOutlined'
+import LogoutOutlined from '@mui/icons-material/LogoutOutlined'
+import GavelOutlined from '@mui/icons-material/GavelOutlined'
 import Box from '@mui/material/Box'
 import { useStore, S, UI, isOwner, role, prop, owner, inScope, go, zoom, openConv, emit } from '../../store/store'
 import { editProperty, newLease, newTicket, newInvoice } from '../../store/actions'
@@ -10,7 +18,7 @@ import { leaseOf, frontOf, occStatus, repairStatus, maskAcct, noticeAddrOf, bank
 import { useRentStatus } from '../shared/useLedgerReports'
 import { fileUrl } from '../../services/files'
 import { Btn, PageHead, Panel, Facts, Cols, Empty } from '../../components/ui/Layout'
-import { StatusChip, Badge } from '../../components/ui/Status'
+import { StatusChip } from '../../components/ui/Status'
 import { Facade, PhotoStrip } from '../../components/ui/Media'
 import { SampleBanner } from '../../components/app/Banners'
 import CriticalDates from '../shared/CriticalDates'
@@ -28,6 +36,7 @@ import PropertiesPage from './PropertiesPage'
 import { propertyOwners } from './PropertyOwnerRows'
 
 const TABS = [['summary', 'Summary'], ['lease', 'Lease'], ['contracts', 'Contracts'], ['ledger', 'Ledgers'], ['tickets', 'Repairs'], ['inspections', 'Inspections'], ['messages', 'Messages'], ['exit', 'Exit'], ['termination', 'Termination']]
+const TAB_ICON = { summary: <SummarizeOutlined />, lease: <DescriptionOutlined />, contracts: <FolderOutlined />, ledger: <AccountBalanceOutlined />, tickets: <BuildOutlined />, inspections: <FactCheckOutlined />, messages: <ChatOutlined />, exit: <LogoutOutlined />, termination: <GavelOutlined /> }
 
 /** Time left on the lease (to the vacate date once notice is served) as a status chip: { v, k } or null without a live lease. */
 function leaseLeft(L) {
@@ -50,14 +59,6 @@ function Stat({ label, children }) {
   )
 }
 
-/** Segmented tab bar: pills in a sunken track, the selected one raised. */
-const TABS_SX = {
-  minHeight: 0, borderBottom: 'none', bgcolor: 'var(--sunk)', borderRadius: '12px', p: '4px', width: 'fit-content', maxWidth: '100%',
-  '& .MuiTabs-indicator': { display: 'none' },
-  '& .MuiTab-root': { minHeight: 36, px: 2, py: 0.5, minWidth: 0, borderRadius: '9px', color: 'var(--muted)', fontWeight: 500, fontSize: 14, transition: 'background-color .15s, color .15s', '&:hover': { color: 'var(--ink)', bgcolor: 'color-mix(in srgb, var(--surface) 55%, transparent)' } },
-  '& .MuiTab-root.Mui-selected': { color: 'var(--ink)', bgcolor: 'var(--surface)', fontWeight: 600, boxShadow: '0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--line)' },
-  '@media (max-width:760px)': { width: '100%', '& .MuiTab-root': { px: 1.5 } },
-}
 
 /** One owner's contact, tax and bank facts (prototype's owner card on the property summary). */
 function ownerFacts(O, withName) {
@@ -184,9 +185,8 @@ export default function PropertyDetailPage() {
           : <><Btn onClick={() => newTicket(P.id)}>New ticket</Btn><Btn onClick={() => newInvoice({ prop: P.id })}>Record invoice</Btn></>}
       />
       <SampleBanner />
-      <Tabs value={TABS.some(([k]) => k === tab) ? tab : false} onChange={(e, v) => { UI.tab = v; emit() }} variant="scrollable" scrollButtons={false} sx={TABS_SX}>
-        {TABS.filter(([k]) => k !== 'termination' || isOwner() || levelOf('exits') !== 'none').map(([k, l]) => <Tab key={k} value={k} disableRipple label={k === 'tickets' && openTickets ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{l}<Badge n={openTickets} hot /></span> : l} />)}
-      </Tabs>
+      <TabBar ariaLabel="Property" value={tab} onChange={v => { UI.tab = v; emit() }}
+        tabs={TABS.filter(([k]) => k !== 'termination' || isOwner() || levelOf('exits') !== 'none').map(([k, l]) => ({ key: k, label: l, icon: TAB_ICON[k], ...(k === 'tickets' && openTickets ? { count: openTickets, hot: true } : {}) }))} />
       {body}
     </>
   )

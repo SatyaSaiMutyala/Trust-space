@@ -30,7 +30,7 @@ export default function OwnerRows({ rows, same, sums, onAdd, onDel }) {
           <TableBody id="ls-owners">
             {rows.map(({ key, o }) => (
               <TableRow key={key} className="orow" data-key={key}>
-                <TableCell><SelectInput grid={false} name="o-id" aria-label="Owner" placeholder="— choose owner —" options={S.owners.map(x => [x.id, x.name + (x.pan ? ' · ' + x.pan : '') + (x.party === 'Co-share' ? ' · co-share' : '')])} defaultValue={o.ownerId || ''} sx={SEL_SX} /></TableCell>
+                <TableCell><SelectInput grid={false} name="o-id" aria-label="Owner" placeholder="— choose owner —" options={S.owners.filter(x => x.party !== 'Maintenance' || x.id === o.ownerId).map(x => [x.id, x.name + (x.pan ? ' · ' + x.pan : '') + (x.party === 'Co-share' ? ' · co-share' : '')])} defaultValue={o.ownerId || ''} sx={SEL_SX} /></TableCell>
                 {KS.map(k => <TableCell key={k}><TextInput grid={false} type="number" name={`o-${k}`} min="0" step="1" defaultValue={o[k] ?? ''} htmlInput={{ 'aria-label': `${LABEL[k]} amount (₹)` }} sx={NUM_SX} /></TableCell>)}
                 <TableCell><SelectInput grid={false} name="o-gst" aria-label="GST" options={G} defaultValue={o.gst || ''} sx={SEL_SX} /></TableCell>
                 <TableCell><Btn sm ghost onClick={() => onDel(key)} aria-label="Remove owner">✕</Btn></TableCell>

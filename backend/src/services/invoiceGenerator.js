@@ -87,7 +87,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
       // maintenance paid to one payee (lease → "Maintenance paid to"): the whole month's maintenance to them alone — an
       // owner on the lease (their GST status), or anyone else in Owners (a payment voucher if a co-share, no GST)
       const payee = !rent && L.maintTo ? row.split.find(x => x.ownerId === L.maintTo) : null
-      const split = rent || !L.maintTo ? row.split : [{ ownerId: L.maintTo, maint: row.maint, mode: payee ? payee.mode : 'None', role: payee ? payee.role : (ownerById[L.maintTo]?.party === 'Co-share' ? 'coShare' : 'owner') }]
+      const split = rent || !L.maintTo ? row.split : [{ ownerId: L.maintTo, maint: row.maint, mode: payee ? payee.mode : 'None', role: payee ? payee.role : (['Co-share', 'Maintenance'].includes(ownerById[L.maintTo]?.party) ? 'coShare' : 'owner') }]
       for (const s of split) {
         if (chosen && !chosen.has(s.ownerId)) continue // only the owners chosen
         const O = ownerById[s.ownerId]; const who = O?.name || s.ownerId
@@ -99,7 +99,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
         const due = row.due && row.due >= date ? row.due : addDays(date, 7)
         const notes = rent ? (row.notes || []).filter(n => !/^Rent-free/.test(n)) : []
         const voucher = s.role === 'coShare' // not on the agreement: a payment voucher instead of an invoice (no GST, TDS on their PAN)
-        const what = rent ? (voucher ? 'Rent share' : 'Rent') : (voucher ? 'Maintenance share' : 'Maintenance')
+        const what = rent ? (voucher ? 'Rent share' : 'Rent') : (voucher && !L.maintTo ? 'Maintenance share' : 'Maintenance')
         const rec = {
           number: await nextNumber(voucher ? { ...O, invPrefix: O.invPrefix || 'PAY' } : O, date, taken), propertyId: L.propertyId, leaseId: L._id, ownerId: s.ownerId, type, period, date, dueDate: due,
           base, gst: voucher ? 0 : rent ? s.gst : (s.mode === 'Forward' ? 1 : 0), source: 'Generated', generated: true, voucher, files: [], status,

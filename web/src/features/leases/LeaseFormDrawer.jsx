@@ -12,6 +12,7 @@ import { SchedTotals, ScheduleTable, TimingNote } from './LeaseDetail'
 import RentByYear from './RentByYear'
 import { leaseFromForm, submitLease, ownerSums, readOwnerAmounts, formTotals, amountsFromShares, totalFieldOf, SHARE_KEYS } from './actions'
 import OwnerRows from './OwnerRows'
+import MaintPayeeField from './MaintPayeeField'
 import RentStepRows from './RentStepRows'
 import { escOn, rentFor, resolvedRentSteps } from '../../domain/lease'
 import { nextEsc as nextEscFrom } from '@calc/lease.js'
@@ -216,7 +217,7 @@ export default function LeaseFormDrawer({ d }) {
           <SelectInput id="ls-mt" name="maintType" label="Maintenance" options={['Fixed monthly', 'Actuals', 'Included in rent', 'None']} defaultValue={L.maintType} />
           <TextInput id="ls-m" name="maint" label="Maintenance (₹/month)" type="number" min="0" defaultValue={L.maint || 0} hint="Charged from lease start, incl. rent-free period" />
           <CheckField id="ls-me" name="maintEsc" label="Maintenance escalates with rent" defaultChecked={L.maintEsc} full={false} />
-          <SelectInput id="ls-mto" name="maintTo" label="Maintenance paid to" defaultValue={L.maintTo || ''} options={[['', 'Each owner, by their maintenance share'], ...[...S.owners].sort((a, b) => a.name.localeCompare(b.name)).map(o => [o.id, `${o.name}${o.vendorCode ? ' · ' + o.vendorCode : ''}${o.party === 'Co-share' ? ' · co-share' : ''}`])]} hint="Choose one person when the whole maintenance is paid to them — an owner of this lease, or anyone added in Owners (e.g. the building's maintenance contact)" />
+          <MaintPayeeField L={L} />
           <SelectInput id="ls-el" name="elec" label="Electricity" options={['Actuals (sub-meter)', 'Direct DISCOM bill (TDPL)', 'Included in rent', 'Fixed monthly']} defaultValue={L.elec} />
 
           <SectionTitle>6 · GST &amp; TDS</SectionTitle>

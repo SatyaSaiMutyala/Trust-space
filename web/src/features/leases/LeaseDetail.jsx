@@ -1,5 +1,9 @@
 /* Lease detail panel + full-term rent schedule — port of leaseDetail, schedTotalsHTML, ownerSplitTable, scheduleByOwner, scheduleTable, schedulePanel (prototype). */
 import Box from '@mui/material/Box'
+import TabBar from '../../components/ui/TabBar'
+import CalendarViewMonthOutlined from '@mui/icons-material/CalendarViewMonthOutlined'
+import DateRangeOutlined from '@mui/icons-material/DateRangeOutlined'
+import PeopleOutlined from '@mui/icons-material/PeopleOutlined'
 import Table from '@mui/material/Table'
 import TableHead from '@mui/material/TableHead'
 import TableBody from '@mui/material/TableBody'
@@ -14,7 +18,7 @@ import { useLeaseDeposit } from './useLeaseDeposit'
 import { TableSkeleton } from '../../components/ui/Skeletons'
 import { useLeaseSchedule } from './useLeaseSchedule'
 import { Btn, Panel, FactGrid, Kpis, Kpi, Banner, Section } from '../../components/ui/Layout'
-import { StatusChip, Seg } from '../../components/ui/Status'
+import { StatusChip } from '../../components/ui/Status'
 import LeaseInspections from '../inspections/LeaseInspections'
 import { activateLease, renewLease, schedMode, schedCsv } from './actions'
 import { extendOpen } from '../../store/actions'
@@ -254,7 +258,7 @@ export function SchedulePanel({ L, headerless }) {
       {/* The view switch only changes the month-by-month table below, so it sits right above it — not above the totals and owner split. */}
       <div className="filters" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}>
         <div className="eyebrow">{mode === 'year' ? 'Year by year' : mode === 'owner' ? 'Month by month — per owner' : 'Month by month'}</div>
-        <Seg ariaLabel="Schedule view" options={[['month', 'Monthly'], ['year', 'Yearly'], ...(isMulti(L) ? [['owner', 'By owner']] : [])]} value={mode} onChange={schedMode} />
+        <TabBar ariaLabel="Schedule view" value={mode} onChange={schedMode} tabs={[{ key: 'month', label: 'Monthly', icon: <CalendarViewMonthOutlined /> }, { key: 'year', label: 'Yearly', icon: <DateRangeOutlined /> }, ...(isMulti(L) ? [{ key: 'owner', label: 'By owner', icon: <PeopleOutlined /> }] : [])]} />
       </div>
       <ScheduleTable sc={sc} L={L} mode={mode} />
     </div>

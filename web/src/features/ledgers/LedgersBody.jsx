@@ -2,6 +2,12 @@
    The ledger lines, balances, reconciliation and deposit rows come from the API (GET /api/ledgers — computed on the server);
    the electricity readings table lists invoice records as stored. */
 import TableHead from '@mui/material/TableHead'
+import TabBar from '../../components/ui/TabBar'
+import HomeWorkOutlined from '@mui/icons-material/HomeWorkOutlined'
+import BoltOutlined from '@mui/icons-material/BoltOutlined'
+import EngineeringOutlined from '@mui/icons-material/EngineeringOutlined'
+import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
+const LED_ICON = { Rent: <HomeWorkOutlined />, Electricity: <BoltOutlined />, Maintenance: <EngineeringOutlined />, Other: <PaymentsOutlined /> }
 import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
 import TableCell from '../invoices/TableCell'
@@ -14,7 +20,7 @@ import { invState, ledTypes, fyStart, allLeaseOwners } from '../../domain/lease'
 import { LED_TABS } from '../../domain/constants'
 import { offerDownload } from '../../services/files'
 import { Btn, Panel, Kpis, Kpi, TableCard, ClickRow, Stack } from '../../components/ui/Layout'
-import { StatusChip, Seg } from '../../components/ui/Status'
+import { StatusChip } from '../../components/ui/Status'
 import { KpiSkeleton, TableSkeleton, Refreshing } from '../../components/ui/Skeletons'
 import { SelectInput } from '../../components/form/Fields'
 import { toast } from '../../store/store'
@@ -127,7 +133,7 @@ export default function LedgersBody({ fixedPid }) {
   const csv = async () => { try { offerDownload(`TruSpace-${U.tab.toLowerCase()}-ledger-${TODAY}.csv`, await callApi('ledgerCsv', { tab: params.tab, propertyId: params.propertyId, ownerId: params.ownerId })) } catch (e) { toast(e.message, 'error') } }
   const filters = (
     <div className="filters" style={{ justifyContent: 'space-between' }}>
-      <Seg role="tablist" itemRole="tab" ariaLabel="Ledger" options={LED_TABS} value={U.tab} onChange={t => setLed({ tab: t })} />
+      <TabBar ariaLabel="Ledger" value={U.tab} onChange={t => setLed({ tab: t })} tabs={LED_TABS.map(([k, l]) => ({ key: k, label: l, icon: LED_ICON[k] }))} />
       <div className="filters">
         {fixedPid || props.length < 2 ? null : <><SrLabel htmlFor="ledProp">Property</SrLabel><SelectInput grid={false} sx={{ ...fsx, minWidth: 180 }} id="ledProp" value={U.prop || ''} onChange={e => setLed({ prop: e.target.value, owner: '' })} options={[['', 'All properties'], ...props.map(p => [p.id, p.name])]} /></>}
         {ownerOpts.length > 1 ? <><SrLabel htmlFor="ledOwner">Owner</SrLabel><SelectInput grid={false} sx={{ ...fsx, minWidth: 160 }} id="ledOwner" value={U.owner || ''} onChange={e => setLed({ owner: e.target.value })} options={[['', 'All owners'], ...ownerOpts.map(id => [id, owner(id)?.name || id])]} /></> : null}
