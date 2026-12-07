@@ -1,11 +1,12 @@
-/* Rent invoice generation (staff and admin):
- *   POST /api/invoices/generate        { periods?: ["2026-11", …], leaseIds?: [...] } — rent for those months (default: this month)
- *                                      for those leases (default: every running lease); { period } still works
+/* Rent and maintenance invoice generation (staff and admin):
+ *   POST /api/invoices/generate        { periods?: ["2026-11", …], leaseIds?: [...], ownerIds?: [...], dates?: {…},
+ *                                        types?: ["Rent", "Maintenance"] } — those invoices for those months (default:
+ *                                      this month, both types) for those leases / owners (default: everyone); { period } still works
  *   GET  /api/invoices/generate        ?period=2026-11         — what the last run for that month did
  * Mounted before the generic /api/invoices/:id routes. */
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
-import { generateRentInvoices, generateRentFor, lastRun } from '../services/invoiceGenerator.js'
+import { generateRentInvoices, generateRentFor, lastRun, GEN_TYPES } from '../services/invoiceGenerator.js'
 import { ok } from '../utils/respond.js'
 import { badRequest } from '../utils/ApiError.js'
 import { count } from '../utils/text.js'
@@ -14,6 +15,13 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
 const todayIST = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10)
 const router = Router()
+/** "3 rent and 2 maintenance invoices" — by type, in the order generated. */
+const what = created => {
+  const n = t => created.filter(c => (c.type || 'Rent') === t).length
+  const parts = GEN_TYPES.map(t => [t.toLowerCase(), n(t)]).filter(([, k]) => k)
+  if (parts.length === 1) return count(parts[0][1], `${parts[0][0]} invoice`, `${parts[0][0]} invoices`)
+  return `${parts.map(([t, k]) => `${k} ${t}`).join(' and ')} invoices`
+}
 const staffOnly = [requireAuth, requireRole('admin', 'staff')] // only these two paths — everything else under /invoices falls through to the generic routes
 
 router.post('/generate', ...staffOnly, async (req, res) => {
@@ -48,14 +56,20 @@ router.post('/generate', ...staffOnly, async (req, res) => {
       dates[p] = v
     }
   }
+  // types: { types: ['Rent', 'Maintenance'] }; missing = both
+  let types
+  if (b.types !== undefined) {
+    if (!Array.isArray(b.types) || !b.types.length || b.types.some(t => !GEN_TYPES.includes(t))) throw badRequest('Choose Rent, Maintenance or both.', { types: 'Rent and/or Maintenance' })
+    types = [...new Set(b.types)]
+  }
   if (periods.length <= 1 && !leaseIds && !ownerIds && !Object.keys(dates).length) { // one month for everyone: the original behaviour and wording
-    const r = await generateRentInvoices({ period: periods[0], by: req.user.name || req.user.email })
-    const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${perLabel(r.period)}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${perLabel(r.period)} — ${r.skipped.length ? 'every lease is already invoiced or not due' : 'no active leases'}.`
+    const r = await generateRentInvoices({ period: periods[0], by: req.user.name || req.user.email, types })
+    const msg = r.created.length ? `${what(r.created)} generated for ${perLabel(r.period)}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${perLabel(r.period)} — ${r.skipped.length ? 'every lease is already invoiced or not due' : 'no active leases'}.`
     return ok(res, msg, r)
   }
-  const r = await generateRentFor({ periods: periods.length ? periods : [now], leaseIds, ownerIds, dates, by: req.user.name || req.user.email })
+  const r = await generateRentFor({ periods: periods.length ? periods : [now], leaseIds, ownerIds, dates, types, by: req.user.name || req.user.email })
   const months = r.periods.map(perLabel).join(', ')
-  const msg = r.created.length ? `${count(r.created.length, 'rent invoice', 'rent invoices')} generated for ${months}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${months} — ${r.skipped.length ? 'everything chosen is already invoiced or not due' : 'no active leases'}.`
+  const msg = r.created.length ? `${what(r.created)} generated for ${months}${r.skipped.length ? ` · ${r.skipped.length} skipped` : ''}.` : `Nothing to generate for ${months} — ${r.skipped.length ? 'everything chosen is already invoiced or not due' : 'no active leases'}.`
   return ok(res, msg, r)
 })
 

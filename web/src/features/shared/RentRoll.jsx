@@ -1,5 +1,5 @@
 /* Rent roll grid — port of rollGrid (prototype). Props: { leases, months = 7 }. The cells come from the API (GET /api/rent-roll). */
-import { useStore, prop, openProp, isOwner } from '../../store/store'
+import { useStore, prop, openProp, isOwner, owner } from '../../store/store'
 import { openInv, newInvoice, rentMonth } from '../../store/actions'
 import { perLabel, inr } from '../../domain/utils'
 import { ownersLabel, isMulti, leaseOwners } from '../../domain/lease'
@@ -24,7 +24,7 @@ export default function RentRoll({ leases, months = 7 }) {
         const P = prop(L.propertyId); const rl = byLease[L.id]
         return (
           <div className="row" key={L.id}>
-            <div><ActLink onClick={() => openProp(L.propertyId)}><b>{P?.name || '—'}</b></ActLink><div className="code">{P?.code} · {ownersLabel(L)}</div></div>
+            <div><ActLink onClick={() => openProp(L.propertyId)}><b>{P?.name || '—'}</b></ActLink><div className="code">{P?.code} · {ownersLabel(L)}</div>{isOwner() ? null : <div className="code">{leaseOwners(L).map(o => owner(o.ownerId)?.vendorCode).filter(Boolean).join(' · ') || 'No vendor code'}</div>}</div>
             {pers.map(p => {
               const c = rl?.cells[p] || NA; const t = c.k === 'na' ? '' : `${perLabel(p)}: ${TXT[c.k]}`; const tt = t + (c.multi ? ` · ${c.paid} of ${c.n} owners paid` : '')
               const act = c.multi && c.k !== 'na' && c.k !== 'free' ? () => rentMonth(L.id, p) : c.inv ? () => openInv(c.inv) : c.k === 'missing' ? () => newInvoice({ lease: L.id, period: p }) : null

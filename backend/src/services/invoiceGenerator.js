@@ -1,10 +1,11 @@
 /*
- * Monthly rent invoices. On the 1st of every month (and on demand from the web), one rent invoice is created for every
- * owner of every active lease (a payment voucher for a co-share, who raises no invoice), from the lease's own rent schedule — escalation, rent-free months, pro-rata months and
+ * Monthly rent and maintenance invoices. On the 1st of every month (and on demand from the web), one rent invoice is created for every
+ * owner of every active lease (a payment voucher for a co-share, who raises no invoice) — plus a separate maintenance
+ * invoice where the lease has fixed monthly maintenance — from the lease's own rent schedule — escalation, rent-free months, pro-rata months and
  * advance-rent adjustments are already in that schedule (shared/calc). GST, TDS and net payable are then derived the
  * same way as for a hand-made invoice (resources/derive.js), so a generated invoice is identical to one typed in.
  *
- * Idempotent: a lease owner who already has a rent invoice for the month (not rejected) is skipped, so the job can run
+ * Idempotent: a lease owner who already has a rent (or maintenance) invoice for the month (not rejected) is skipped, so the job can run
  * any number of times. Draft leases, terminated leases and months outside the lease term are skipped too.
  */
 import mongoose from 'mongoose'
@@ -41,19 +42,23 @@ async function nextNumber(owner, date, taken) {
  * Returns { period, created: [{ id, number, leaseRef, owner, net }], skipped: [{ leaseRef, owner?, reason }] }.
  */
 /** leaseIds / ownerIds: only those (undefined = everyone). date: the invoice date (YYYY-MM-DD, any day, earlier ones too);
- *  missing = the 1st of the month. */
-export async function generateRentInvoices({ period, by = 'TruSpace', status, leaseIds, ownerIds, date: invDate } = {}) {
+ *  missing = the 1st of the month. types: which invoices — Rent and/or Maintenance (default both). Maintenance is its
+ *  own invoice, only for leases with "Fixed monthly" maintenance, from the same schedule (owner's share, escalation,
+ *  part months); GST as on rent, TDS only when the lease ticks "TDS on maintenance". */
+export const GEN_TYPES = ['Rent', 'Maintenance']
+export async function generateRentInvoices({ period, by = 'TruSpace', status, leaseIds, ownerIds, date: invDate, types = GEN_TYPES } = {}) {
+  types = GEN_TYPES.filter(t => types.includes(t)); if (!types.length) types = ['Rent']
   const today = todayIST(); period = period || today.slice(0, 7)
   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error('period must look like 2026-11')
   status = status || env.invoices.autoStatus
   const [leases, owners, existing] = await Promise.all([
     models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(leaseIds ? { _id: { $in: leaseIds } } : {}), ...(ownerIds ? { $or: [{ ownerId: { $in: ownerIds } }, { 'owners.ownerId': { $in: ownerIds } }] } : {}) }).lean(),
     models.owners.find({}).lean(),
-    models.invoices.find({ type: 'Rent', period, status: { $ne: 'Rejected' } }, { leaseId: 1, ownerId: 1, number: 1 }).lean(),
+    models.invoices.find({ type: { $in: types }, period, status: { $ne: 'Rejected' } }, { leaseId: 1, ownerId: 1, number: 1, type: 1 }).lean(),
   ])
   const ownerById = Object.fromEntries(owners.map(o => [o._id, { ...o, id: o._id }]))
   const ctx = makeCtx({ today, owners: Object.values(ownerById) })
-  const have = new Set(existing.map(i => `${i.leaseId}|${i.ownerId}`))
+  const have = new Set(existing.map(i => `${i.type}|${i.leaseId}|${i.ownerId}`))
   const taken = new Set(existing.map(i => i.number))
   const created = [], skipped = []
   if (leaseIds) { // chosen leases that do not run this month say so, instead of quietly producing nothing
@@ -74,35 +79,41 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
     if (L.exit && L.exit.effective && L.exit.effective < period + '-01') { skipped.push({ leaseRef: L.ref, reason: `Vacated on ${L.exit.effective}` }); continue }
     const row = schedRow(lease, period, ctx)
     if (!row) { skipped.push({ leaseRef: L.ref, reason: 'Month outside the lease term' }); continue }
-    if (!row.ch) { skipped.push({ leaseRef: L.ref, reason: 'Rent-free month' }); continue }
-    for (const s of row.split) {
-      if (chosen && !chosen.has(s.ownerId)) continue // only the owners chosen
-      const O = ownerById[s.ownerId]; const who = O?.name || s.ownerId
-      if (!O) { skipped.push({ leaseRef: L.ref, owner: who, reason: 'Owner record missing' }); continue }
-      if (have.has(`${L._id}|${s.ownerId}`)) { skipped.push({ leaseRef: L.ref, owner: who, reason: 'Already invoiced' }); continue }
-      const base = s.rent - s.adj
-      if (base <= 0) { skipped.push({ leaseRef: L.ref, owner: who, reason: 'Fully adjusted against advance rent' }); continue }
-      const date = invDate || period + '-01'
-      const due = row.due && row.due >= date ? row.due : addDays(date, 7)
-      const notes = (row.notes || []).filter(n => !/^Rent-free/.test(n))
-      const voucher = s.role === 'coShare' // not on the agreement: a rent payment voucher instead of an invoice (no GST, TDS on their PAN)
-      const rec = {
-        number: await nextNumber(voucher ? { ...O, invPrefix: O.invPrefix || 'PAY' } : O, date, taken), propertyId: L.propertyId, leaseId: L._id, ownerId: s.ownerId, type: 'Rent', period, date, dueDate: due,
-        base, gst: voucher ? 0 : s.gst, source: 'Generated', generated: true, voucher, files: [], status,
-        desc: `${voucher ? 'Rent share' : 'Rent'} for ${perLabel(period)}${notes.length ? ' · ' + notes.join(' · ') : ''}`,
-        log: [{ at: new Date().toISOString(), by, text: `${voucher ? 'Payment voucher generated' : 'Generated'} from the lease schedule for ${perLabel(period)}${status === 'Verified' ? ' · checked against the agreement' : ''}` }],
+    const fixedMaint = L.maintType === 'Fixed monthly' && +L.maint > 0
+    for (const type of types) {
+      const rent = type === 'Rent'
+      if (!rent && !fixedMaint) continue // no fixed maintenance on this lease: nothing to bill (actuals are raised by hand)
+      if (rent && !row.ch) { skipped.push({ leaseRef: L.ref, type, reason: 'Rent-free month' }); continue }
+      for (const s of row.split) {
+        if (chosen && !chosen.has(s.ownerId)) continue // only the owners chosen
+        const O = ownerById[s.ownerId]; const who = O?.name || s.ownerId
+        if (!O) { skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Owner record missing' }); continue }
+        if (have.has(`${type}|${L._id}|${s.ownerId}`)) { skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Already invoiced' }); continue }
+        const base = rent ? s.rent - s.adj : s.maint
+        if (base <= 0) { if (rent) skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Fully adjusted against advance rent' }); continue } // an owner with no maintenance share: nothing to say
+        const date = invDate || period + '-01'
+        const due = row.due && row.due >= date ? row.due : addDays(date, 7)
+        const notes = rent ? (row.notes || []).filter(n => !/^Rent-free/.test(n)) : []
+        const voucher = s.role === 'coShare' // not on the agreement: a payment voucher instead of an invoice (no GST, TDS on their PAN)
+        const what = rent ? (voucher ? 'Rent share' : 'Rent') : (voucher ? 'Maintenance share' : 'Maintenance')
+        const rec = {
+          number: await nextNumber(voucher ? { ...O, invPrefix: O.invPrefix || 'PAY' } : O, date, taken), propertyId: L.propertyId, leaseId: L._id, ownerId: s.ownerId, type, period, date, dueDate: due,
+          base, gst: voucher ? 0 : rent ? s.gst : (s.mode === 'Forward' ? 1 : 0), source: 'Generated', generated: true, voucher, files: [], status,
+          desc: `${what} for ${perLabel(period)}${notes.length ? ' · ' + notes.join(' · ') : ''}`,
+          log: [{ at: new Date().toISOString(), by, text: `${voucher ? 'Payment voucher generated' : 'Generated'} from the lease schedule${rent ? '' : ' (maintenance)'} for ${perLabel(period)}${status === 'Verified' ? ' · checked against the agreement' : ''}` }],
+        }
+        const full = await deriveInvoice(rec, null, { models })
+        const now = new Date().toISOString()
+        const doc = await models.invoices.create({ _id: newId(), ...full, createdAt: now, updatedAt: now })
+        have.add(`${type}|${L._id}|${s.ownerId}`)
+        // rent goes straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer); maintenance stays here
+        let lt = null
+        if (rent && ledgerTraceOn() && period >= ledgerTraceFrom()) {
+          if (ltDown) { await markNotSent(doc._id, by, ltDown); lt = { ok: false, message: ltDown } } // one failure is enough: no waiting on every invoice
+          else { lt = await sendToLedgerTrace(doc._id, by); if (lt.failed) ltDown = `Not sent — Ledger Trace failed earlier in this run (${lt.message.replace(/^.*?: /, '')}). Use Send again.` }
+        }
+        created.push({ id: doc._id, number: doc.number, type, date: doc.date, leaseRef: L.ref, owner: who, vendorCode: O.vendorCode || '', net: doc.net, ...(lt ? { ledgerTrace: lt.ok ? lt.ref : `not sent: ${lt.message}` } : {}) })
       }
-      const full = await deriveInvoice(rec, null, { models })
-      const now = new Date().toISOString()
-      const doc = await models.invoices.create({ _id: newId(), ...full, createdAt: now, updatedAt: now })
-      have.add(`${L._id}|${s.ownerId}`)
-      // straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer)
-      let lt = null
-      if (ledgerTraceOn() && period >= ledgerTraceFrom()) {
-        if (ltDown) { await markNotSent(doc._id, by, ltDown); lt = { ok: false, message: ltDown } } // one failure is enough: no waiting on every invoice
-        else { lt = await sendToLedgerTrace(doc._id, by); if (lt.failed) ltDown = `Not sent — Ledger Trace failed earlier in this run (${lt.message.replace(/^.*?: /, '')}). Use Send again.` }
-      }
-      created.push({ id: doc._id, number: doc.number, date: doc.date, leaseRef: L.ref, owner: who, vendorCode: O.vendorCode || '', net: doc.net, ...(lt ? { ledgerTrace: lt.ok ? lt.ref : `not sent: ${lt.message}` } : {}) })
     }
   }
   // One record per month: when it was first generated, the last run, and everything created so far (later runs only add the missing ones).
@@ -118,10 +129,10 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
  * undefined = everyone; dates: { "2026-12": "2026-12-05" } the invoice date per month (missing = the 1st).
  * Each month runs on its own (already-invoiced leases are skipped, as always). Returns { periods, created, skipped, months }.
  */
-export async function generateRentFor({ periods, leaseIds, ownerIds, dates = {}, by = 'TruSpace' } = {}) {
+export async function generateRentFor({ periods, leaseIds, ownerIds, dates = {}, by = 'TruSpace', types } = {}) {
   const months = []
   for (const period of [...new Set(periods)].sort()) {
-    const r = await generateRentInvoices({ period, by, leaseIds, ownerIds, date: dates[period] })
+    const r = await generateRentInvoices({ period, by, leaseIds, ownerIds, date: dates[period], types })
     months.push({ period, created: r.created.map(c => ({ ...c, period })), skipped: r.skipped.map(s => ({ ...s, period })) })
   }
   return { periods: months.map(m => m.period), months, created: months.flatMap(m => m.created), skipped: months.flatMap(m => m.skipped) }

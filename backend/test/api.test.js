@@ -559,8 +559,21 @@ test('mobile site: record, requirement, catchment index, checklist score and ite
 test('rent invoices are generated for every owner of every active lease, once per month', async () => {
   const r1 = await call('POST', '/invoices/generate', { period: '2026-11' })
   assert.equal(r1.status, 200, r1.body.message)
-  const made = r1.body.data.created
+  const all = r1.body.data.created, made = all.filter(x => x.type === 'Rent')
   const refL3 = (await call('GET', '/leases/l3')).body.data.ref, refL6 = (await call('GET', '/leases/l6')).body.data.ref
+  // maintenance: a separate invoice, only for leases with fixed monthly maintenance, split like rent, never to a draft
+  const refOf = async id => (await call('GET', '/leases/' + id)).body.data.ref
+  const maint = all.filter(x => x.type === 'Maintenance')
+  assert.deepEqual([...new Set(maint.map(x => x.leaseRef))].sort(), [await refOf('l1'), refL3, await refOf('l5')].sort(), 'maintenance only for fixed-monthly leases (not included-in-rent, none or draft)')
+  assert.equal(maint.filter(x => x.leaseRef === refL3).length, 2, 'co-owned lease: one maintenance invoice per co-owner')
+  assert.match(r1.body.message, /\d+ rent and \d+ maintenance invoices generated/)
+  const mi = (await call('GET', '/invoices?period=2026-11&type=Maintenance&limit=100')).body.data
+  const m1 = mi.find(i => i.leaseId === 'l1'), m3a = mi.find(i => i.leaseId === 'l3' && i.ownerId === 'o3'), m3b = mi.find(i => i.leaseId === 'l3' && i.ownerId === 'o8')
+  assert.ok(m1.base >= 38000, 'the lease amount (escalated with rent)'); assert.equal(m1.gst, Math.round(m1.base * 0.18), 'GST as on rent (forward)'); assert.ok(m1.tds > 0, 'TDS where the lease ticks TDS on maintenance'); assert.match(m1.desc, /^Maintenance for Nov 2026/)
+  assert.equal(m3a.base + m3b.base, 6000); assert.equal(m3a.base, 3600, 'split 60:40'); assert.equal(m3a.tds, 0, 'no TDS without the tick'); assert.equal(m3a.gst, 0)
+  const mOnly = await call('POST', '/invoices/generate', { periods: ['2026-10'], types: ['Maintenance'], ownerIds: ['o5'] })
+  assert.equal(mOnly.status, 200, mOnly.body.message); assert.ok(mOnly.body.data.created.every(x => x.type === 'Maintenance'))
+  assert.equal((await call('POST', '/invoices/generate', { periods: ['2026-10'], types: ['Water'] })).status, 400)
   assert.equal(made.filter(x => x.leaseRef === refL3).length, 2, 'co-owned lease: one invoice per co-owner')
   assert.ok(!made.some(x => x.leaseRef === refL6), 'draft lease is skipped')
   assert.match(r1.body.message, /generated for Nov 2026/)
@@ -576,7 +589,7 @@ test('rent invoices are generated for every owner of every active lease, once pe
   assert.equal(r2.body.data.created.length, 0, 'running again creates nothing'); assert.ok(r2.body.data.skipped.every(s => s.reason === 'Already invoiced' || s.reason !== undefined))
   assert.match(r2.body.message, /Nothing to generate/)
   const run = await call('GET', '/invoices/generate?period=2026-11')
-  assert.equal(run.body.data.period, '2026-11'); assert.equal(run.body.data.created, made.length)
+  assert.equal(run.body.data.period, '2026-11'); assert.equal(run.body.data.created, all.length)
   assert.equal((await call('POST', '/invoices/generate', { period: 'nov-26' })).status, 400)
   const { accessToken: t } = await tokenFor('accounts@meridian.example.com') // an owner may not generate
   assert.equal((await call('POST', '/invoices/generate', { period: '2026-11' }, t)).status, 403)
@@ -664,7 +677,7 @@ test('co-shares: paid a rent share with TDS on their PAN, no GST, a payment vouc
   assert.equal(sch.owners.find(o => o.ownerId === 'o-cs').role, 'coShare')
   // monthly generation: a payment voucher for the co-share, an invoice for the owner
   const gen = await call('POST', '/invoices/generate', { period: '2026-12' })
-  const made = gen.body.data.created.filter(m => m.leaseRef === L.ref)
+  const made = gen.body.data.created.filter(m => m.leaseRef === L.ref && m.type === 'Rent')
   assert.equal(made.length, 2)
   const inv = (await call('GET', '/invoices?leaseId=l1&period=2026-12&limit=50')).body.data
   const v = inv.find(i => i.ownerId === 'o-cs'), o = inv.find(i => i.ownerId === 'o1')
@@ -1210,7 +1223,7 @@ test('Ledger Trace: rent goes there as it is generated, its status comes back, a
     const gen = await call('POST', '/invoices/generate', { period: '2027-01' })
     assert.equal(gen.status, 200)
     assert.ok(gen.body.data.created.length > 0)
-    assert.equal(got.length, gen.body.data.created.length)
+    assert.equal(got.length, gen.body.data.created.filter(c => c.type === 'Rent').length, 'only rent goes to Ledger Trace — maintenance stays here')
     assert.ok(got.every(g => g.url === '/api/truspace/rent-invoice/' && g.key === 'lt-intake-key' && g.body.type === 'Rent'))
     const first = got[0].body
     assert.equal(first.period, '2027-01'); assert.equal(first.periodLabel, 'Jan 2027')
@@ -1250,10 +1263,12 @@ test('Ledger Trace: rent goes there as it is generated, its status comes back, a
     down = true
     const before2 = got.length
     const gen2 = await call('POST', '/invoices/generate', { period: '2027-02' })
-    assert.ok(gen2.body.data.created.length > 1)
+    const rent2 = gen2.body.data.created.filter(c => c.type === 'Rent')
+    assert.ok(rent2.length > 1)
     assert.equal(got.length, before2 + 1) // stopped after the first failure: the rest were not each tried
-    assert.ok(gen2.body.data.created.slice(1).every(c => /failed earlier in this run/.test(c.ledgerTrace)))
-    const failedId = gen2.body.data.created[0].id
+    assert.ok(rent2.slice(1).every(c => /failed earlier in this run/.test(c.ledgerTrace)))
+    assert.ok(gen2.body.data.created.filter(c => c.type === 'Maintenance').every(c => !c.ledgerTrace), 'maintenance is never sent')
+    const failedId = rent2[0].id
     let failed = (await call('GET', `/invoices/${failedId}`)).body.data
     assert.ok(failed.lt.error && !failed.lt.ref)
     assert.match(gen2.body.data.created[0].ledgerTrace, /^not sent:/)
@@ -1367,7 +1382,7 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
   try {
     const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
     const gen = await call('POST', '/invoices/generate', { periods: ['2025-06'], ownerIds: [sr.id] })
-    const inv = gen.body.data.created[0]; assert.ok(inv, JSON.stringify(gen.body))
+    const inv = gen.body.data.created.find(c => c.type === 'Rent'); assert.ok(inv, JSON.stringify(gen.body))
     // no vendor code yet
     await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } })
     assert.match((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.message, /no vendor code/)
@@ -1409,6 +1424,19 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
     assert.match((await call('POST', '/ledgertrace/sync/sync-other')).body.message, /already linked to another invoice/)
     const month = await call('POST', '/ledgertrace/sync', { period: '2025-06' })
     assert.equal(month.status, 200); assert.equal(month.body.data.synced, 1); assert.equal(month.body.data.failed, 1)
+    // maintenance: its own invoice takes the vendor's maintenance document of the month, never the rent one — and rent never takes maintenance
+    const mi = gen.body.data.created.find(c => c.type === 'Maintenance'); assert.ok(mi, 'maintenance generated for the old month too')
+    const maintDoc = doc('GFP-2025-021', 999, { category: 'PAYMENT TOWARDS MAINTANATNCE EXPENCES FOR THE MONTH' })
+    docs = [doc('EBS-2025-020', 5000, { category: 'PAYMENT TOWARDS RENT FOR THE MONTH OF JUNE 2025' }), maintDoc]
+    const ms = await call('POST', `/ledgertrace/sync/${mi.id}`)
+    assert.equal(ms.status, 200, JSON.stringify(ms.body)); assert.equal(ms.body.data.ref, 'GFP-2025-021')
+    const M = (await call('GET', `/invoices/${mi.id}`)).body.data
+    assert.equal(M.status, 'Paid'); assert.equal(M.utr, 'UTR-GFP-2025-021'); assert.equal(M.lt.synced, true)
+    docs = [doc('GFP-2025-022', 999, { category: 'REPAIRS & MAINTENANCE' })]
+    assert.match((await call('POST', '/ledgertrace/sync/sync-other')).body.message, /Nothing in Ledger Trace/, 'a rent invoice never takes a maintenance document')
+    const mm = await call('POST', '/ledgertrace/sync', { period: '2025-06', type: 'Maintenance' })
+    assert.equal(mm.status, 200); assert.deepEqual(mm.body.data.rows.map(r => r.id), [mi.id])
+    assert.equal((await call('POST', '/ledgertrace/sync', { period: '2025-06', type: 'Water' })).status, 400)
     // staff only
     const owner = (await tokenFor('sr.kondapalli@example.com')).accessToken
     assert.equal((await call('POST', `/ledgertrace/sync/${inv.id}`, {}, owner)).status, 403)

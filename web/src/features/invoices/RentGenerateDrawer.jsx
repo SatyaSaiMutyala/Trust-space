@@ -1,5 +1,6 @@
-/* Generate rent (Rent & invoices → Generate rent). Nothing is created until "Generate" at the bottom is pressed.
-   Choose the months (any earlier month too) with the invoice date for each (default the 1st; any date, earlier ones
+/* Generate rent & maintenance (Rent & invoices → Generate rent & maintenance). Nothing is created until "Generate" at
+   the bottom is pressed. Choose what to raise (rent, maintenance — a separate invoice, for leases with fixed monthly
+   maintenance — or both), the months (any earlier month too) with the invoice date for each (default the 1st; any date, earlier ones
    too), and every owner or chosen ones. The server skips anything already invoiced, draft leases, rent-free months
    and closed terminations, and says why; the result stays in the drawer. */
 import { useMemo, useState } from 'react'
@@ -21,6 +22,7 @@ export default function RentGenerateDrawer() {
   // months: the last 12 and next month, newest first; anything earlier can be added with the month picker
   const offered = useMemo(() => Array.from({ length: 13 }, (_, i) => perAdd(thisMonth, 1 - i)), [])
   const [months, setMonths] = useState([thisMonth])
+  const [types, setTypes] = useState(['Rent', 'Maintenance'])
   const [extra, setExtra] = useState('')
   const [dates, setDates] = useState({}) // month → invoice date, when not the 1st
   const [everyone, setEveryone] = useState(true)
@@ -43,14 +45,14 @@ export default function RentGenerateDrawer() {
     'Last 3 months': [0, 1, 2].map(i => perAdd(thisMonth, -i)),
     'This financial year': Array.from({ length: 12 }, (_, i) => perAdd(fyStart(thisMonth), i)).filter(p => p <= thisMonth),
   }
-  const ready = months.length > 0 && (everyone || chosen.length > 0)
+  const ready = months.length > 0 && types.length > 0 && (everyone || chosen.length > 0)
 
   const run = async () => {
     setBusy(true); setResult(null)
     try {
       const sorted = [...months].sort()
       const custom = Object.fromEntries(sorted.filter(p => dates[p] && dates[p] !== `${p}-01`).map(p => [p, dates[p]]))
-      const body = { periods: sorted, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: chosen }) }
+      const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: chosen }) }
       const r = await callApi('invoicesGenerate', body)
       toast(r.message, r.data?.created?.length ? 'success' : 'info')
       setResult({ message: r.message, ...r.data })
@@ -63,12 +65,19 @@ export default function RentGenerateDrawer() {
   const already = (result?.skipped || []).length - skipped.length
 
   return (
-    <DrawerLayout title="Generate rent" sub="Choose the months, the invoice dates and the owners, then press Generate. Nothing is created before that, and anything already invoiced is skipped."
+    <DrawerLayout title="Generate rent & maintenance" sub="Choose what to raise, the months, the invoice dates and the owners, then press Generate. Nothing is created before that, and anything already invoiced is skipped."
       footer={<>
         <Btn onClick={done}>{result ? 'Done' : 'Cancel'}</Btn>
-        <Btn primary disabled={!ready || busy} onClick={run}>{busy ? 'Generating…' : `Generate ${months.length > 1 ? `${months.length} months` : months[0] ? perLabel(months[0]) : ''}${everyone ? ' · all owners' : ` · ${chosen.length} owner${chosen.length === 1 ? '' : 's'}`}`}</Btn>
+        <Btn primary disabled={!ready || busy} onClick={run}>{busy ? 'Generating…' : `Generate ${types.length === 1 ? types[0].toLowerCase() + ' · ' : ''}${months.length > 1 ? `${months.length} months` : months[0] ? perLabel(months[0]) : ''}${everyone ? ' · all owners' : ` · ${chosen.length} owner${chosen.length === 1 ? '' : 's'}`}`}</Btn>
       </>}>
-      <Panel title={<h3>1. Months</h3>} sub={months.length ? [...months].sort().map(perLabel).join(', ') : 'Choose at least one month'}>
+      <Panel title={<h3>1. What to raise</h3>} sub={types.length ? types.join(' and ') + ' — a separate invoice each' : 'Choose at least one'}>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+          {['Rent', 'Maintenance'].map(t => <Box key={t} component="button" type="button" aria-pressed={types.includes(t)} sx={chip(types.includes(t))} onClick={() => toggle(types, setTypes, t)}>{t}</Box>)}
+        </Box>
+        <p className="small muted" style={{ margin: '10px 0 0' }}>Maintenance is raised only for leases with “Fixed monthly” maintenance, for each owner’s share; TDS only where the lease ticks TDS on maintenance. It is not sent to Ledger Trace — when it is paid there, use Sync from Ledger Trace → Maintenance to bring the payment here.</p>
+      </Panel>
+
+      <Panel title={<h3>2. Months</h3>} sub={months.length ? [...months].sort().map(perLabel).join(', ') : 'Choose at least one month'}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
           {Object.entries(quick).map(([label, list]) => <Box key={label} component="button" type="button" sx={chip(false)} onClick={() => setMonths(list)}>{label}</Box>)}
           <Box component="button" type="button" sx={chip(false)} onClick={() => setMonths([])}>Clear</Box>
@@ -85,7 +94,7 @@ export default function RentGenerateDrawer() {
         </Box>
       </Panel>
 
-      <Panel title={<h3>2. Invoice date</h3>} sub="The date printed on each invoice. The 1st of the month unless you change it; any date works, earlier ones too." sx={{ mt: 2 }}>
+      <Panel title={<h3>3. Invoice date</h3>} sub="The date printed on each invoice. The 1st of the month unless you change it; any date works, earlier ones too." sx={{ mt: 2 }}>
         {months.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 1.25 }}>
             {[...months].sort().map(p => (
@@ -98,7 +107,7 @@ export default function RentGenerateDrawer() {
         ) : <p className="small muted" style={{ margin: 0 }}>Choose a month first.</p>}
       </Panel>
 
-      <Panel title={<h3>3. Owners</h3>} sub={everyone ? `Every owner with a running lease (${owners.length})` : `${chosen.length} of ${owners.length} chosen`} sx={{ mt: 2 }}>
+      <Panel title={<h3>4. Owners</h3>} sub={everyone ? `Every owner with a running lease (${owners.length})` : `${chosen.length} of ${owners.length} chosen`} sx={{ mt: 2 }}>
         <Box sx={{ display: 'flex', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
           <Box component="button" type="button" aria-pressed={everyone} sx={chip(everyone)} onClick={() => setEveryone(true)}>All owners</Box>
           <Box component="button" type="button" aria-pressed={!everyone} sx={chip(!everyone)} onClick={() => setEveryone(false)}>Choose owners</Box>
@@ -127,16 +136,16 @@ export default function RentGenerateDrawer() {
         <Panel title={<h3>Result</h3>} sub={result.message} sx={{ mt: 2 }}>
           {created.length ? (
             <table className="tbl" style={{ width: '100%' }}>
-              <thead><tr><th>Month</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}</tr></thead>
-              <tbody>{created.map(c => <tr key={c.id}><td>{perLabel(c.period || result.period)}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}</tr>)}</tbody>
+              <thead><tr><th>Month</th><th>Type</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}</tr></thead>
+              <tbody>{created.map(c => <tr key={c.id}><td>{perLabel(c.period || result.period)}</td><td>{c.type || 'Rent'}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}</tr>)}</tbody>
             </table>
           ) : <p className="small muted" style={{ margin: 0 }}>No new invoices.</p>}
           {skipped.length ? (
             <>
               <h4 style={{ margin: '14px 0 6px' }}>Not generated</h4>
               <table className="tbl" style={{ width: '100%' }}>
-                <thead><tr><th>Month</th><th>Lease</th><th>Owner</th><th>Why</th></tr></thead>
-                <tbody>{skipped.map((s, i) => <tr key={i}><td>{perLabel(s.period || result.period)}</td><td>{s.leaseRef}</td><td>{s.owner || '—'}</td><td>{s.reason}</td></tr>)}</tbody>
+                <thead><tr><th>Month</th><th>Type</th><th>Lease</th><th>Owner</th><th>Why</th></tr></thead>
+                <tbody>{skipped.map((s, i) => <tr key={i}><td>{perLabel(s.period || result.period)}</td><td>{s.type || '—'}</td><td>{s.leaseRef}</td><td>{s.owner || '—'}</td><td>{s.reason}</td></tr>)}</tbody>
               </table>
             </>
           ) : null}

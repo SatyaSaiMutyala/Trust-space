@@ -156,6 +156,10 @@ export async function applyStatus(b) {
  * month: the one whose amount matches; none clear → the caller is asked to choose. A document already linked to
  * another invoice here is never used twice. Pressing Sync again refreshes it. */
 const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1
+/** Invoice types that can be synced, and how a Ledger Trace document's category says which it is ("PAYMENT TOWARDS
+ *  MAINTENANCE…", "REPAIRS & MAINTENANCE", "MAINTANATNCE" typos; "RENT", "PAYMENT TOWARDS RENT…"). */
+export const SYNC_TYPES = ['Rent', 'Maintenance']
+const kindOf = d => /maint/i.test(d.category || '') ? 'Maintenance' : /\brent\b/i.test(d.category || '') ? 'Rent' : ''
 
 async function ltLookup(params) {
   const url = env.ledgertrace.url.replace(/\/+$/, '') + '/api/truspace/rent-lookup/?' + new URLSearchParams(params)
@@ -177,6 +181,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   const inv = await models.invoices.findById(id).lean()
   if (!inv) return { ok: false, message: 'Invoice not found.' }
   if (inv.status === 'Rejected') return { ok: false, message: 'A rejected invoice is not synced.' }
+  if (!SYNC_TYPES.includes(inv.type)) return { ok: false, message: `Only rent and maintenance invoices are synced from Ledger Trace (this is ${inv.type}).` }
   const O = await models.owners.findById(inv.ownerId).lean()
   if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code. Map them first (Owners → Map Ledger Trace vendors).` }
   const want = ref || inv.lt?.ref || ''
@@ -185,11 +190,12 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   // never one document for two invoices here
   const used = new Set((await models.invoices.find({ _id: { $ne: inv._id }, 'lt.ref': { $in: docs.map(d => d.ref) } }, { 'lt.ref': 1 }).lean()).map(x => x.lt.ref))
   const unlinked = docs.filter(d => !used.has(d.ref) && (!d.linkedTo || d.linkedTo === inv._id))
-  // rent matches rent: the vendor's repairs, electricity or water bills of the month are left out (unless nothing says rent)
-  const kind = new RegExp(inv.type === 'Rent' ? 'rent' : inv.type, 'i')
-  const free = want ? unlinked : unlinked.some(d => kind.test(d.category || '')) ? unlinked.filter(d => kind.test(d.category || '')) : unlinked
-  const label = `${O.name} (${O.vendorCode}), ${perLabel(inv.period)}`
-  if (!free.length) return { ok: false, message: docs.length ? `The Ledger Trace document for ${label} is already linked to another invoice here.` : want ? `${want} was not found in Ledger Trace for ${label}.` : `Nothing in Ledger Trace for ${label}.` }
+  // rent matches rent and maintenance matches maintenance: the other one is never taken; the vendor's electricity or
+  // water bills of the month are left out too (unless no document says rent / maintenance at all)
+  const same = unlinked.filter(d => kindOf(d) === inv.type)
+  const free = want ? unlinked : same.length ? same : unlinked.filter(d => !kindOf(d))
+  const label = `${inv.type === 'Rent' ? '' : inv.type.toLowerCase() + ' of '}${O.name} (${O.vendorCode}), ${perLabel(inv.period)}`
+  if (!free.length) return { ok: false, message: unlinked.length ? `Nothing in Ledger Trace for ${label}.` : docs.length ? `The Ledger Trace document for ${label} is already linked to another invoice here.` : want ? `${want} was not found in Ledger Trace for ${label}.` : `Nothing in Ledger Trace for ${label}.` }
   // the paid document wins (Ledger Trace often holds the AIMS rent invoice, unpaid, beside the payment voucher that
   // was paid); among several paid ones, the one whose net is ours; only unpaid ones → the same by amount
   const paid = free.filter(x => x.status === 'Paid')

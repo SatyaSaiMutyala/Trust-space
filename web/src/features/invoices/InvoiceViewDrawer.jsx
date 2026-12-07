@@ -148,8 +148,9 @@ export default function InvoiceViewDrawer({ d }) {
   const canSendLT = !o && !inLT && !!ltCfg?.on && i.type === 'Rent' && !['Paid', 'Rejected'].includes(i.status) && (!!i.lt?.error || i.period >= ltCfg.from)
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
   if (!inLT && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
-  // Sync: a month handled in Ledger Trace by hand (before the go-live month), or one synced before (to refresh it)
-  const canSyncLT = !o && !!ltCfg?.on && i.status !== 'Rejected' && (!!i.lt?.synced || (!inLT && i.period < ltCfg.from))
+  // Sync: rent of a month handled in Ledger Trace by hand (before the go-live month), maintenance of any month (it is
+  // never sent there — paid there by hand), or one synced before (to refresh it)
+  const canSyncLT = !o && !!ltCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.status !== 'Rejected' && (!!i.lt?.synced || (!inLT && (i.type === 'Maintenance' || i.period < ltCfg.from)))
   const sync = async ref => { setSyncing(true); try { const c = await syncFromLedgerTrace(i.id, ref); setChoose(c) } finally { setSyncing(false) } }
   if (canSyncLT) acts.push(<Btn primary={!i.lt?.synced} key="sync" sx={WRAP} disabled={syncing} onClick={() => sync()}>{syncing ? 'Syncing…' : i.lt?.synced ? 'Sync again' : 'Sync from Ledger Trace'}</Btn>)
   if (canSendLT && !canSyncLT) acts.push(<Btn primary key="lt" sx={WRAP} disabled={sending} onClick={async () => { setSending(true); try { await sendToLedgerTrace(i.id) } finally { setSending(false) } }}>{sending ? 'Sending…' : i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)

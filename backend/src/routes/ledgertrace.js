@@ -8,11 +8,12 @@
  *                                       New owners get their own code (OWN-0001, services/ownerCode.js) when created.
  *   POST /api/ledgertrace/sync/:id      staff and admin — sync one invoice from Ledger Trace by the owner's vendor code and
  *                                       the month ({ ref } to pick one when several match)
- *   POST /api/ledgertrace/sync          staff and admin — { period, ownerIds? }: sync every invoice of the month */
+ *   POST /api/ledgertrace/sync          staff and admin — { period, ownerIds?, type?: 'Rent' | 'Maintenance' }: sync every
+ *                                       invoice of that type and month (default rent) */
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { env } from '../config/env.js'
-import { sendToLedgerTrace, applyStatus, statusKeyOk, ledgerTraceOn, ledgerTraceFrom, ledgerTraceVendors, syncFromLedgerTrace, syncMonthFromLedgerTrace } from '../services/ledgertrace.js'
+import { sendToLedgerTrace, applyStatus, statusKeyOk, ledgerTraceOn, ledgerTraceFrom, ledgerTraceVendors, syncFromLedgerTrace, syncMonthFromLedgerTrace, SYNC_TYPES } from '../services/ledgertrace.js'
 import { models, toApi } from '../models/index.js'
 import { notify } from '../services/notify.js'
 import { ok } from '../utils/respond.js'
@@ -98,7 +99,9 @@ router.post('/sync', requireAuth, requireRole('admin', 'staff'), async (req, res
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw badRequest('The month must look like 2026-10.')
   if (!ledgerTraceOn()) throw badRequest('Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).')
   const ownerIds = Array.isArray(req.body?.ownerIds) && req.body.ownerIds.length ? req.body.ownerIds.map(String) : undefined
-  const r = await syncMonthFromLedgerTrace(period, req.user.name || req.user.email, { ownerIds })
+  const type = req.body?.type === undefined ? 'Rent' : String(req.body.type)
+  if (!SYNC_TYPES.includes(type)) throw badRequest('Choose Rent or Maintenance.')
+  const r = await syncMonthFromLedgerTrace(period, req.user.name || req.user.email, { ownerIds, type })
   const msg = r.rows.length ? [`${r.synced} of ${r.rows.length} synced`, r.choose ? `${r.choose} to choose` : '', r.failed ? `${r.failed} not found` : '', r.noCode ? `${r.noCode} without a vendor code` : ''].filter(Boolean).join(' · ') + '.' : `No invoices of owners with a vendor code for that month${r.noCode ? ` (${r.noCode} without a vendor code)` : ''}.`
   return ok(res, msg, r)
 })
