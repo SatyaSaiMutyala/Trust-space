@@ -2,7 +2,7 @@
    with this property chosen), read live from Trust Legal each time — nothing is stored in TruSpace. Each card shows the
    key terms; "Details" opens everything entered when the contract was created, its signatories, files and history.
    Documents open from Trust Legal through the TruSpace API (backend routes/legal.js). */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import { callApi } from '../../app/store'
 import { fileUrl } from '../../services/files'
@@ -64,25 +64,28 @@ function ContractCard({ c, onOpen }) {
   )
 }
 
-/* The contract as Trust Legal shows it: title, status and "type · party · signed", the current stage, then the contract
-   document itself (the same pages — contract body, attachments, signature page — as Trust Legal's PDF), then every
-   detail entered, the signatories, documents and history. Read-only. */
+/* An opened contract: the title bar across the top (back, status, open / download), then a split view — every detail
+   on the left, the contract PDF on the right. Both panes fill the screen and scroll on their own, so the document stays
+   in view while the details are read. On a phone the document comes first, then the details. Read-only. */
 function ContractPage({ c, onBack }) {
   const [d, setD] = useState(null), [err, setErr] = useState('')
+  const top = useRef(null)
   useEffect(() => { let live = true; callApi('legalContract', c.id).then(r => live && setD(r.data), e => live && setErr(e.message)); return () => { live = false } }, [c.id])
+  useEffect(() => { top.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [c.id])
   const x = d || c
   const [stage, stageNote] = STAGE[x.status] || [STATUS[x.status]?.[0] || x.status, '']
+  const pane = { border: '1px solid var(--line)', borderRadius: 'var(--r)', minHeight: 0, height: { md: 'calc(100vh - 150px)' }, minWidth: 0 }
   return (
-    <Stack gap={2}>
-      <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1.5, flexWrap: 'wrap' }}>
+    <Stack gap={1.5}>
+      <Box ref={top} sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', scrollMarginTop: 80 }}>
         <Box component="button" type="button" onClick={onBack} aria-label="All contracts" title="All contracts"
-          sx={{ width: 34, height: 34, mt: 0.5, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: '8px', border: '1px solid var(--line)', bgcolor: 'var(--surface)', cursor: 'pointer', font: 'inherit', fontSize: 18, color: 'var(--muted)', '&:hover': { color: 'var(--accent)' } }}>←</Box>
+          sx={{ height: 34, px: 1.25, flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 0.75, borderRadius: '8px', border: '1px solid var(--line)', bgcolor: 'var(--surface)', cursor: 'pointer', font: 'inherit', fontSize: 13, color: 'var(--muted)', '&:hover': { color: 'var(--accent)', borderColor: 'var(--accent)' } }}>← All contracts</Box>
         <Box sx={{ flex: 1, minWidth: 220 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-            <Box component="h2" sx={{ m: 0, fontFamily: SERIF, fontWeight: 600, fontSize: { xs: 22, sm: 27 }, lineHeight: 1.2 }}>{x.title}</Box>
+            <Box component="h2" sx={{ m: 0, fontFamily: SERIF, fontWeight: 600, fontSize: { xs: 20, sm: 24 }, lineHeight: 1.2 }}>{x.title}</Box>
             {chip(STATUS, x.status)}
           </Box>
-          <div className="small muted" style={{ marginTop: 4 }}>{[x.type, x.party, x.signatories_total ? `${x.signed}/${x.signatories_total} signed` : ''].filter(Boolean).join(' · ')}</div>
+          <div className="small muted" style={{ marginTop: 2 }}><span className="mono">{x.reference_no || `#${x.id}`}</span>{[x.type, x.party, x.signatories_total ? `${x.signed}/${x.signatories_total} signed` : ''].filter(Boolean).map(t => ` · ${t}`).join('')}</div>
         </Box>
         {x.has_document ? (
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
@@ -92,24 +95,28 @@ function ContractPage({ c, onBack }) {
         ) : null}
       </Box>
 
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 2, py: 1.5, border: '1px solid var(--line)', borderRadius: 'var(--r)', bgcolor: 'color-mix(in srgb, var(--accent) 5%, var(--surface))' }}>
-        <Box sx={{ width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', border: '2px solid var(--accent)', color: 'var(--accent)', fontSize: 15, flexShrink: 0 }}>◎</Box>
-        <div style={{ minWidth: 0 }}>
-          <div className="eyebrow" style={{ fontSize: 11, letterSpacing: '.12em' }}>Current stage</div>
-          <b>{stage}</b>{stageNote ? <span className="small muted"> — {stageNote}</span> : null}
-        </div>
-        <Box sx={{ ml: 'auto', textAlign: 'right', display: { xs: 'none', sm: 'block' } }} className="small muted">
-          <span className="mono">{x.reference_no || `#${x.id}`}</span>{x.property ? <div>{x.property.name}{x.property.code ? ` · ${x.property.code}` : ''}</div> : null}
+      <Box sx={{ display: 'grid', gap: 2, alignItems: 'stretch', gridTemplateColumns: { xs: 'minmax(0,1fr)', md: 'minmax(340px, 5fr) minmax(0, 7fr)' } }}>
+        {/* left: the details, scrolling inside their own pane */}
+        <Box sx={{ ...pane, order: { xs: 2, md: 1 }, overflowY: { md: 'auto' }, bgcolor: 'var(--bg)', p: 1.5, overscrollBehavior: 'contain',
+          scrollbarWidth: 'thin', '&::-webkit-scrollbar': { width: 8 }, '&::-webkit-scrollbar-thumb': { bgcolor: 'var(--line)', borderRadius: 8 } }}>
+          <Stack gap={1.5}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, px: 1.75, py: 1.25, border: '1px solid var(--line)', borderRadius: 'var(--r)', bgcolor: 'color-mix(in srgb, var(--accent) 6%, var(--surface))' }}>
+              <Box sx={{ width: 30, height: 30, borderRadius: '50%', display: 'grid', placeItems: 'center', border: '2px solid var(--accent)', color: 'var(--accent)', fontSize: 14, flexShrink: 0 }}>◎</Box>
+              <div style={{ minWidth: 0 }}>
+                <div className="eyebrow" style={{ fontSize: 10.5, letterSpacing: '.12em' }}>Current stage</div>
+                <b>{stage}</b>{stageNote ? <div className="small muted">{stageNote}</div> : null}
+              </div>
+            </Box>
+            {err ? <div className="small" style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <div className="small muted" style={{ padding: 8 }}>Loading details…</div> : <Details d={d} />}
+          </Stack>
+        </Box>
+        {/* right: the contract document, always in view */}
+        <Box sx={{ ...pane, order: { xs: 1, md: 2 }, overflow: 'hidden', bgcolor: '#F4F1EA', display: 'flex', flexDirection: 'column' }}>
+          {x.has_document ? (
+            <Box component="iframe" title={`${x.title} — contract`} src={docUrl(x.id) + '#view=FitH&navpanes=0'} sx={{ display: 'block', width: '100%', flex: 1, height: { xs: '70vh', md: 'auto' }, border: 0 }} />
+          ) : <Box sx={{ m: 'auto', p: 4, textAlign: 'center' }} className="muted">This contract has no document yet.</Box>}
         </Box>
       </Box>
-
-      {x.has_document ? (
-        <Box sx={{ border: '1px solid var(--line)', borderRadius: 'var(--r)', overflow: 'hidden', bgcolor: '#F4F1EA' }}>
-          <Box component="iframe" title={`${x.title} — contract`} src={docUrl(x.id) + '#view=FitH&navpanes=0'} sx={{ display: 'block', width: '100%', height: { xs: '70vh', md: '88vh' }, border: 0 }} />
-        </Box>
-      ) : <Empty panel>This contract has no document yet.</Empty>}
-
-      {err ? <div className="small" style={{ color: 'var(--bad)' }}>{err}</div> : !d ? <div className="small muted">Loading details…</div> : <Details d={d} />}
     </Stack>
   )
 }
