@@ -1565,4 +1565,23 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   assert.match(mv[0].desc, /^Maintenance for May 2026/)
   assert.equal((await call('PATCH', '/leases/l5', { maintTo: '' })).status, 200)
   assert.equal(typeof runIfDue, 'function')
+  // two releases a month: advance leases on the 1st, arrears leases (l2) on the 28th, dated the 28th
+  const leaseRefs = Object.fromEntries((await call('GET', '/leases?limit=50')).body.data.map(L => [L.id, L.ref]))
+  const inv = async (period, leaseId) => (await call('GET', `/invoices?leaseId=${leaseId}&period=${period}&type=Rent&limit=10`)).body.data
+  await runIfDue('2028-02-01')
+  assert.ok((await inv('2028-02', 'l1')).length, 'advance lease billed on the 1st')
+  assert.equal((await inv('2028-02', 'l1'))[0].date, '2028-02-01')
+  assert.equal((await inv('2028-02', 'l2')).length, 0, 'arrears lease waits for the 28th')
+  await runIfDue('2028-02-15'); assert.equal((await inv('2028-02', 'l2')).length, 0, 'still waiting mid-month')
+  await runIfDue('2028-02-28')
+  const arr = await inv('2028-02', 'l2'); assert.ok(arr.length, 'arrears lease billed on the 28th')
+  assert.ok(arr.every(i => i.date === '2028-02-28'), 'dated the 28th'); assert.ok(arr.every(i => i.dueDate >= '2028-03-01'), 'due next month')
+  assert.ok((await InvoiceRun.findById('rent-2028-02').lean()).parts.arrears)
+  assert.equal(await runIfDue('2028-02-28'), null, 'nothing twice')
+  // the 28th missed (server down to month-end): caught up on the next start, still dated the 28th
+  await runIfDue('2028-03-01'); assert.equal((await inv('2028-03', 'l2')).length, 0)
+  await InvoiceRun.updateOne({ _id: 'rent-2028-03' }, { $unset: { 'parts.arrears': 1 } })
+  await runIfDue('2028-04-02')
+  const late = await inv('2028-03', 'l2'); assert.ok(late.length && late.every(i => i.date === '2028-03-28'), 'missed 28th caught up')
+  assert.ok(leaseRefs.l2)
 })

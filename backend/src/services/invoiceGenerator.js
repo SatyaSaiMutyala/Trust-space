@@ -1,5 +1,7 @@
 /*
- * Monthly rent and maintenance invoices. On the 1st of every month (and on demand from the web), one rent invoice is created for every
+ * Monthly rent and maintenance invoices, released on a fixed day by the lease's rent payment timing:
+ *   Advance leases — on the 1st, for that month;   Arrears leases — on the 28th, for that same month (dated the 28th).
+ * On that day (and on demand from the web), one rent invoice is created for every
  * owner of every active lease (a payment voucher for a co-share, who raises no invoice) — plus a separate maintenance
  * invoice where the lease has fixed monthly maintenance — from the lease's own rent schedule — escalation, rent-free months, pro-rata months and
  * advance-rent adjustments are already in that schedule (shared/calc). GST, TDS and net payable are then derived the
@@ -22,10 +24,15 @@ const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
 const perEnd = p => { const d = new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7), 0)); return d.toISOString().slice(0, 10) }
 const addDays = (s, n) => { const d = new Date(s + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 /** Indian financial year label for a date: 2026-10-01 → "26-27". */
+/** The release day of a lease's invoices: the 1st for rent paid in advance, the 28th for rent paid in arrears. */
+export const ARREARS_DAY = 28
+const isArrears = L => L.payTiming === 'Arrears'
+const releaseDate = (L, period) => `${period}-${isArrears(L) ? ARREARS_DAY : '01'}`
 const fyOf = d => { const y = +d.slice(0, 4), m = +d.slice(5, 7); const a = m >= 4 ? y : y - 1; return `${String(a).slice(2)}-${String(a + 1).slice(2)}` }
 
 /** Record of each run (one per month), so the scheduler knows what it has done and the web can show "generated on …". */
-const runSchema = new mongoose.Schema({ _id: String, period: String, ranAt: String, lastRunAt: String, by: String, lastBy: String, created: Number, skipped: Number, partial: Boolean, details: mongoose.Schema.Types.Mixed }, { versionKey: false })
+// parts: when each release of the month ran for every lease — { advance: at, arrears: at } (the 1st and the 28th)
+const runSchema = new mongoose.Schema({ _id: String, period: String, ranAt: String, lastRunAt: String, by: String, lastBy: String, created: Number, skipped: Number, partial: Boolean, parts: mongoose.Schema.Types.Mixed, details: mongoose.Schema.Types.Mixed }, { versionKey: false })
 export const InvoiceRun = mongoose.models.InvoiceRun || mongoose.model('InvoiceRun', runSchema)
 
 /** The next invoice number for an owner in a financial year: <prefix>/<fy>/<seq>, continuing their own sequence. */
@@ -42,17 +49,18 @@ async function nextNumber(owner, date, taken) {
  * Returns { period, created: [{ id, number, leaseRef, owner, net }], skipped: [{ leaseRef, owner?, reason }] }.
  */
 /** leaseIds / ownerIds: only those (undefined = everyone). date: the invoice date (YYYY-MM-DD, any day, earlier ones too);
- *  missing = the 1st of the month. types: which invoices — Rent and/or Maintenance (default both). Maintenance is its
+ *  missing = the lease's release day (the 1st, or the 28th for an arrears lease). timing: 'Advance' or 'Arrears' = only
+ *  the leases paid that way (undefined = all). types: which invoices — Rent and/or Maintenance (default both). Maintenance is its
  *  own invoice, only for leases with "Fixed monthly" maintenance, from the same schedule (owner's share, escalation,
  *  part months); GST as on rent, TDS only when the lease ticks "TDS on maintenance". */
 export const GEN_TYPES = ['Rent', 'Maintenance']
-export async function generateRentInvoices({ period, by = 'TruSpace', status, leaseIds, ownerIds, date: invDate, types = GEN_TYPES } = {}) {
+export async function generateRentInvoices({ period, by = 'TruSpace', status, leaseIds, ownerIds, date: invDate, types = GEN_TYPES, timing } = {}) {
   types = GEN_TYPES.filter(t => types.includes(t)); if (!types.length) types = ['Rent']
   const today = todayIST(); period = period || today.slice(0, 7)
   if (!/^\d{4}-\d{2}$/.test(period)) throw new Error('period must look like 2026-11')
   status = status || env.invoices.autoStatus
   const [leases, owners, existing] = await Promise.all([
-    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(leaseIds ? { _id: { $in: leaseIds } } : {}), ...(ownerIds ? { $or: [{ ownerId: { $in: ownerIds } }, { 'owners.ownerId': { $in: ownerIds } }, { maintTo: { $in: ownerIds } }] } : {}) }).lean(),
+    models.leases.find({ status: { $ne: 'Draft' }, start: { $lte: perEnd(period) }, end: { $gte: period + '-01' }, ...(timing === 'Arrears' ? { payTiming: 'Arrears' } : timing === 'Advance' ? { payTiming: { $ne: 'Arrears' } } : {}), ...(leaseIds ? { _id: { $in: leaseIds } } : {}), ...(ownerIds ? { $or: [{ ownerId: { $in: ownerIds } }, { 'owners.ownerId': { $in: ownerIds } }, { maintTo: { $in: ownerIds } }] } : {}) }).lean(),
     models.owners.find({}).lean(),
     models.invoices.find({ type: { $in: types }, period, status: { $ne: 'Rejected' } }, { leaseId: 1, ownerId: 1, number: 1, type: 1 }).lean(),
   ])
@@ -95,7 +103,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
         if (have.has(`${type}|${L._id}|${s.ownerId}`)) { skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Already invoiced' }); continue }
         const base = rent ? s.rent - s.adj : s.maint
         if (base <= 0) { if (rent && s.rent > 0) skipped.push({ leaseRef: L.ref, owner: who, type, reason: 'Fully adjusted against advance rent' }); continue } // no share of it (e.g. a maintenance-only payee): nothing to say
-        const date = invDate || period + '-01'
+        const date = invDate || releaseDate(L, period)
         const due = row.due && row.due >= date ? row.due : addDays(date, 7)
         const notes = rent ? (row.notes || []).filter(n => !/^Rent-free/.test(n)) : []
         const voucher = s.role === 'coShare' // not on the agreement: a payment voucher instead of an invoice (no GST, TDS on their PAN)
@@ -123,7 +131,9 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
   // One record per month: when it was first generated, the last run, and everything created so far (later runs only add the missing ones).
   const prev = await InvoiceRun.findById(`rent-${period}`).lean()
   const now = new Date().toISOString()
-  const run = { _id: `rent-${period}`, period, ranAt: prev?.ranAt || now, lastRunAt: now, by: prev?.by || by, lastBy: by, partial: leaseIds || ownerIds ? (prev ? !!prev.partial : true) : false, created: (prev?.created || 0) + created.length, skipped: skipped.length, details: { created: [...(prev?.details?.created || []), ...created], skipped } }
+  const some = !!(leaseIds || ownerIds)
+  const parts = some ? (prev?.parts || null) : { ...(prev?.parts || {}), ...(timing !== 'Arrears' ? { advance: now } : {}), ...(timing !== 'Advance' ? { arrears: now } : {}) }
+  const run = { _id: `rent-${period}`, period, ranAt: prev?.ranAt || now, lastRunAt: now, by: prev?.by || by, lastBy: by, partial: some ? (prev ? !!prev.partial : true) : false, parts, created: (prev?.created || 0) + created.length, skipped: skipped.length, details: { created: [...(prev?.details?.created || []), ...created], skipped } }
   await InvoiceRun.findByIdAndUpdate(run._id, run, { upsert: true })
   return { period, created, skipped, ranAt: run.ranAt, lastRunAt: now }
 }
@@ -144,17 +154,30 @@ export async function generateRentFor({ periods, leaseIds, ownerIds, dates = {},
 
 export const lastRun = period => InvoiceRun.findById(`rent-${period || todayIST().slice(0, 7)}`).lean()
 
-/* ---------- scheduler: run once per month, on or after the 1st, catching up after downtime ---------- */
-let timer = null
-export async function runIfDue() {
-  const period = todayIST().slice(0, 7)
-  const done = await InvoiceRun.findById(`rent-${period}`).lean()
-  if (done && !done.partial) return null // a run for chosen leases only does not count: the 1st still does every lease
-  const r = await generateRentInvoices({ period, by: 'TruSpace (monthly)' })
-  console.log(`Rent invoices for ${perLabel(period)}: ${r.created.length} generated, ${r.skipped.length} skipped`)
+/* ---------- scheduler: two releases a month, catching up after downtime ----------
+   On or after the 1st: the advance leases' invoices for the month. On or after the 28th: the arrears leases' invoices for
+   the same month. A run for chosen leases or owners only does not count. A month whose run record predates the two
+   releases (no "parts") was generated for every lease at once, so both count as done. */
+const partsOf = run => !run ? {} : run.parts || (run.partial ? {} : { advance: run.ranAt, arrears: run.ranAt })
+async function release(period, timing) {
+  const r = await generateRentInvoices({ period, by: 'TruSpace (monthly)', timing })
+  console.log(`${timing} rent & maintenance for ${perLabel(period)}: ${r.created.length} generated, ${r.skipped.length} skipped`)
   return r
 }
-/** Checks every hour whether this month's invoices exist; on the 1st (or the first start after it) they are generated. */
+let timer = null
+export async function runIfDue(today = todayIST()) {
+  const period = today.slice(0, 7), day = +today.slice(8, 10)
+  const out = []
+  // last month's arrears release missed (the server was down from the 28th to the month-end): catch up, dated the 28th
+  const lastP = (() => { const d = new Date(Date.UTC(+period.slice(0, 4), +period.slice(5, 7) - 2, 1)); return d.toISOString().slice(0, 7) })()
+  const last = partsOf(await InvoiceRun.findById(`rent-${lastP}`).lean())
+  if (last.advance && !last.arrears) out.push(await release(lastP, 'Arrears'))
+  const now = partsOf(await InvoiceRun.findById(`rent-${period}`).lean())
+  if (!now.advance) out.push(await release(period, 'Advance'))
+  if (day >= ARREARS_DAY && !now.arrears) out.push(await release(period, 'Arrears'))
+  return out.length ? out : null
+}
+/** Checks every hour whether a release is due: the advance leases on the 1st, the arrears leases on the 28th (or the first start after). */
 export function startInvoiceScheduler() {
   if (!env.invoices.autoGenerate || timer) return
   const tick = () => runIfDue().catch(e => console.error('Rent invoice generation failed:', e.message))

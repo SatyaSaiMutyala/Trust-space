@@ -72,7 +72,7 @@ export const SHEETS = {
       { key: 'start', label: 'Lease start', required: true, kind: 'date', width: 12, note: 'Possession date, YYYY-MM-DD.' },
       { key: 'end', label: 'Lease end', required: true, kind: 'date', width: 12 },
       { key: 'rent', label: 'Monthly rent (₹)', required: true, kind: 'number', width: 16, note: 'Excluding GST.' },
-      { key: 'payTiming', label: 'Rent paid', required: true, list: 'payTiming', width: 12, note: 'Advance = billed and paid in the same month. Arrears = billed the following month.' },
+      { key: 'payTiming', label: 'Rent paid', required: true, list: 'payTiming', width: 12, note: 'Advance = billed on the 1st and paid the same month. Arrears = billed on the 28th and paid the following month.' },
       { key: 'dueDay', label: 'Due day', kind: 'number', def: 5, width: 9, note: 'Day of the month (1–28).' },
       { key: 'deposit', label: 'Security deposit (₹)', kind: 'number', def: 0, width: 18 },
       { key: 'depositPaid', label: 'Deposit paid', kind: 'bool', list: 'yesNo', def: 'No', width: 12 },

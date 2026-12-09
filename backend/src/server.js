@@ -16,4 +16,4 @@ try {
 
 const server = app.listen(env.port, () => { console.log(`TruSpace API running on http://localhost:${env.port}/api`); pushEnabled() }) // prints the push status at start
 attachRealtime(server) // live updates (Socket.IO on /socket.io)
-startInvoiceScheduler() // rent invoices on the 1st of every month
+startInvoiceScheduler() // rent & maintenance invoices: advance leases on the 1st, arrears leases on the 28th

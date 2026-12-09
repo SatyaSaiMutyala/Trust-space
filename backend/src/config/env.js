@@ -19,7 +19,7 @@ export const env = {
     cookieSecure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === 'true' : process.env.NODE_ENV === 'production',
   },
   invoices: {
-    /** Generate every lease's rent invoices on the 1st of the month (off in tests; set INVOICE_AUTOGEN=off to disable). */
+    /** Generate rent & maintenance invoices each month — advance leases on the 1st, arrears leases on the 28th (off in tests; set INVOICE_AUTOGEN=off to disable). */
     autoGenerate: process.env.INVOICE_AUTOGEN ? process.env.INVOICE_AUTOGEN !== 'off' : process.env.NODE_ENV !== 'test',
     /** Status a generated invoice starts in: Verified (ready to approve) or Submitted (staff verify first). */
     autoStatus: ['Submitted', 'Verified'].includes(process.env.INVOICE_AUTO_STATUS) ? process.env.INVOICE_AUTO_STATUS : 'Verified',

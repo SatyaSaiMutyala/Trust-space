@@ -2,7 +2,7 @@
  * Rent invoices → Ledger Trace (the payments app), and its status back.
  *
  * SEND      POST {LEDGERTRACE_URL}/api/truspace/rent-invoice/      X-Api-Key: LEDGERTRACE_API_KEY
- *   Each rent invoice is sent once, as it is generated on the 1st. Ledger Trace registers it as a contract document
+ *   Each rent invoice is sent once, as it is generated (the 1st for advance leases, the 28th for arrears leases). Ledger Trace registers it as a contract document
  *   under the owner and runs it through its approval and payment workflow. The TruSpace invoice id is the key there,
  *   so sending again never makes a second document. A send that fails is kept on the invoice (lt.error) and someone
  *   presses "Send again" on the web — nothing here retries on a timer.

@@ -39,8 +39,8 @@ let SEQ = 0 // keys for co-owner rows
 /** What the chosen timing means for this month's rent (prototype timingHint). */
 function timingHint(pt, day) {
   const d = String(day || 5).padStart(2, '0'), nx = perAdd(CUR, 1)
-  if (pt === 'Arrears') return `${perLabel(CUR)} rent becomes a liability on ${fmtD(addDays(nx + '-01', -1))}, is billed in ${perLabel(nx)} and due by ${fmtD(nx + '-' + d)}.`
-  if (pt === 'Advance') return `${perLabel(CUR)} rent is billed in ${perLabel(CUR)} and due by ${fmtD(CUR + '-' + d)}.`
+  if (pt === 'Arrears') return `${perLabel(CUR)} rent and maintenance are billed on ${fmtD(CUR + '-28')}, a liability on ${fmtD(addDays(nx + '-01', -1))} and due by ${fmtD(nx + '-' + d)}.`
+  if (pt === 'Advance') return `${perLabel(CUR)} rent and maintenance are billed on ${fmtD(CUR + '-01')} and due by ${fmtD(CUR + '-' + d)}.`
   return 'Choose one — it decides the billing month and the month-end liability in the rent schedule.'
 }
 
@@ -189,7 +189,7 @@ export default function LeaseFormDrawer({ d }) {
 
           <SectionTitle>3 · Rent &amp; escalation</SectionTitle>
           <TextInput id="ls-rent" name="rent" label="Monthly rent (₹, excl. GST)" type="number" min="0" defaultValue={L.rent} required />
-          <SelectInput id="ls-pt" name="payTiming" label="Is rent paid in advance or in arrears?" required options={[['', 'Select — required'], ['Advance', 'In advance — billed & paid in the same month'], ['Arrears', 'In arrears — liability at month-end, billed next month']]} defaultValue={L.payTiming || ''} hint={timingHint(x ? x.payTiming : L.payTiming, x ? x.dueDay : L.dueDay)} />
+          <SelectInput id="ls-pt" name="payTiming" label="Is rent paid in advance or in arrears?" required options={[['', 'Select — required'], ['Advance', 'In advance — billed on the 1st, paid the same month'], ['Arrears', 'In arrears — billed on the 28th, paid next month']]} defaultValue={L.payTiming || ''} hint={timingHint(x ? x.payTiming : L.payTiming, x ? x.dueDay : L.dueDay)} />
           <TextInput id="ls-due" name="dueDay" label="Due by (day of month)" type="number" min="1" max="28" defaultValue={L.dueDay} hint="Advance: of the same month · Arrears: of the following month" />
           <SelectInput id="ls-et" name="escType" label="How does the rent go up?" full options={[['Compound', 'A % compounded on the last rent — each increase is on the rent just before it'], ['Simple', 'A % of the original base rent — the same rupee increase each time'], ['Amount', 'A fixed ₹ amount added each time']]} defaultValue={L.escType || 'Compound'} />
           <TextInput id="ls-ee" name="escEvery" label="Escalate every (months)" type="number" min="0" defaultValue={L.escEvery} hint="12 = yearly · 36 = once every 3 years" />

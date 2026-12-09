@@ -117,9 +117,9 @@ function YrRow({ y, gstCol, arr }) {
   )
 }
 
-/** "Billed in" cell: the month the rent is invoiced, with same/next month under it. */
+/** "Billed in" cell: the month the rent is invoiced, with the release day under it (the 1st, or the 28th in arrears). */
 function BillTd({ r, arr }) {
-  return <TableCell className="small nw">{perLabel(r.billIn)}<div className="muted">{arr ? 'next month' : 'same month'}</div></TableCell>
+  return <TableCell className="small nw">{perLabel(r.billIn)}<div className="muted">{arr ? 'on the 28th' : 'on the 1st'}</div></TableCell>
 }
 
 /** Arrears only: liability carried at month-end and the cash actually paid in the month (for the previous month). */
@@ -138,11 +138,11 @@ export function TimingNote({ sc, L }) {
   const me = addDays(perAdd(r.p, 1) + '-01', -1)
   const step = (h, b) => <div className="tstep"><span className="eyebrow">{h}</span><span>{b}</span></div>
   return sc.arrears
-    ? <div className="timing"><div><b>Paid in arrears</b> <span className="small muted">Each month’s rent is a liability at that month’s end and is billed and paid in the following month.</span></div>
-        <div className="tflow">{step('Rent for', perLabel(r.p))}{step('Liability on', <>{fmtD(me)} · <b className="mono">{inr(r.net)}</b></>)}{step('Billed in', perLabel(r.billIn))}{step('Due by', fmtD(r.due))}</div>
+    ? <div className="timing"><div><b>Paid in arrears</b> <span className="small muted">Each month’s rent and maintenance are billed on the 28th of that month, are a liability at its end and are paid in the following month.</span></div>
+        <div className="tflow">{step('Rent for', perLabel(r.p))}{step('Billed on', fmtD(r.p + '-28'))}{step('Liability on', <>{fmtD(me)} · <b className="mono">{inr(r.net)}</b></>)}{step('Due by', fmtD(r.due))}</div>
         {sc.tail ? <div className="small muted">The last month ({perLabel(sc.tail.forP)}) is paid in {perLabel(sc.tail.p)}, after the term ends.</div> : null}</div>
-    : <div className="timing"><div><b>Paid in advance</b> <span className="small muted">Each month’s rent is billed and paid in that same month. No rent liability is carried at month-end.</span></div>
-        <div className="tflow">{step('Rent for', perLabel(r.p))}{step('Billed in', perLabel(r.billIn))}{step('Due by', fmtD(r.due))}{step('Liability at month-end', 'None once paid')}</div></div>
+    : <div className="timing"><div><b>Paid in advance</b> <span className="small muted">Each month’s rent and maintenance are billed on the 1st and paid in that same month. No rent liability is carried at month-end.</span></div>
+        <div className="tflow">{step('Rent for', perLabel(r.p))}{step('Billed on', fmtD(r.p + '-01'))}{step('Due by', fmtD(r.due))}{step('Liability at month-end', 'None once paid')}</div></div>
 }
 
 /* Phones/tablets: the Month column stays put while the money columns scroll; notes get room so rows stay short. */

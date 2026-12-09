@@ -1,7 +1,7 @@
 /* Generate rent & maintenance (Rent & invoices → Generate rent & maintenance). Nothing is created until "Generate" at
    the bottom is pressed. Choose what to raise (rent, maintenance — a separate invoice, for leases with fixed monthly
-   maintenance — or both), the months (any earlier month too) with the invoice date for each (default the 1st; any date, earlier ones
-   too), and every owner or chosen ones. The server skips anything already invoiced, draft leases, rent-free months
+   maintenance — or both), the months (any earlier month too) with the invoice date for each (blank = the release day: the 1st for advance leases, the 28th for
+   arrears leases; any date, earlier ones too), and every owner or chosen ones. The server skips anything already invoiced, draft leases, rent-free months
    and closed terminations, and says why. When invoices are raised the drawer closes (the toast says what was raised);
    when nothing is raised it stays open with the reasons. */
 import { useMemo, useState } from 'react'
@@ -28,7 +28,7 @@ export default function RentGenerateDrawer() {
   const [months, setMonths] = useState([thisMonth])
   const [types, setTypes] = useState(['Rent', 'Maintenance'])
   const [extra, setExtra] = useState('')
-  const [dates, setDates] = useState({}) // month → invoice date, when not the 1st
+  const [dates, setDates] = useState({}) // month → one invoice date for every lease; blank = each lease's release day
   const [everyone, setEveryone] = useState(true)
   const [chosen, setChosen] = useState([])
   const [q, setQ] = useState('')
@@ -45,7 +45,7 @@ export default function RentGenerateDrawer() {
   }).filter(o => o.n).sort((a, b) => a.name.localeCompare(b.name)), [maintOnly])
   const picked = chosen.filter(id => owners.some(o => o.id === id)) // owners hidden by the filter are not sent
   const shown = owners.filter(o => !q || `${o.name} ${o.vendor} ${o.pan} ${o.places}`.toLowerCase().includes(q.toLowerCase()))
-  const dateOf = p => dates[p] || `${p}-01`
+  const dateOf = p => dates[p] || ''
 
   const toggle = (list, set, v) => set(list.includes(v) ? list.filter(x => x !== v) : [...list, v])
   const quick = {
@@ -59,7 +59,7 @@ export default function RentGenerateDrawer() {
     setBusy(true); setResult(null)
     try {
       const sorted = [...months].sort()
-      const custom = Object.fromEntries(sorted.filter(p => dates[p] && dates[p] !== `${p}-01`).map(p => [p, dates[p]]))
+      const custom = Object.fromEntries(sorted.filter(p => dates[p]).map(p => [p, dates[p]]))
       const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: picked }) }
       const r = await callApi('invoicesGenerate', body)
       toast(r.message, r.data?.created?.length ? 'success' : 'info')
@@ -104,13 +104,13 @@ export default function RentGenerateDrawer() {
         </Box>
       </Panel>
 
-      <Panel title={<h3>3. Invoice date</h3>} sub="The date printed on each invoice. The 1st of the month unless you change it; any date works, earlier ones too." sx={{ mt: 2 }}>
+      <Panel title={<h3>3. Invoice date</h3>} sub="The date printed on each invoice. Leave blank for the usual day: the 1st for leases paid in advance, the 28th for leases paid in arrears. Or set one date for all; earlier ones work too." sx={{ mt: 2 }}>
         {months.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 1.25 }}>
             {[...months].sort().map(p => (
               <Box key={p} component="label" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1.25, py: 0.75, border: '1px solid var(--line)', borderRadius: '10px', bgcolor: 'var(--surface)' }}>
                 <b style={{ minWidth: 70 }}>{perLabel(p)}</b>
-                <input type="date" value={dateOf(p)} onChange={e => setDates({ ...dates, [p]: e.target.value })} required aria-label={`Invoice date for ${perLabel(p)}`} style={{ flex: 1, font: 'inherit', padding: '4px 6px', border: '1px solid var(--line)', borderRadius: 7 }} />
+                <input type="date" value={dateOf(p)} onChange={e => setDates({ ...dates, [p]: e.target.value })} aria-label={`Invoice date for ${perLabel(p)}`} style={{ flex: 1, font: 'inherit', padding: '4px 6px', border: '1px solid var(--line)', borderRadius: 7 }} />
               </Box>
             ))}
           </Box>

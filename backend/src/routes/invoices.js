@@ -44,7 +44,7 @@ router.post('/generate', ...staffOnly, async (req, res) => {
     if (!Array.isArray(b.ownerIds) || !b.ownerIds.length) throw badRequest('Choose at least one owner, or leave the list out for every owner.')
     ownerIds = [...new Set(b.ownerIds.map(String))].slice(0, 1000)
   }
-  // invoice dates: { dates: { '2026-12': '2026-12-05' } } — any real date, earlier ones too; missing = the 1st of the month
+  // invoice dates: { dates: { '2026-12': '2026-12-05' } } — any real date, earlier ones too; missing = the lease's release day (1st, or the 28th for arrears)
   const dates = {}
   if (b.dates !== undefined) {
     if (!b.dates || typeof b.dates !== 'object' || Array.isArray(b.dates)) throw badRequest('Send the invoice dates as { "2026-12": "2026-12-05" }.')
