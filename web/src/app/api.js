@@ -100,6 +100,7 @@ export const api = createApi({
     aimsLinksSave: b.mutation({ query: body => ({ url: '/aims/links', method: 'PUT', body }) }),
     aimsService: b.mutation({ query: body => ({ url: '/aims/service', method: 'POST', body }) }),
     aimsSend: b.mutation({ query: id => ({ url: `/aims/send/${encodeURIComponent(id)}`, method: 'POST', body: {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
+    aimsReopen: b.mutation({ query: id => ({ url: `/aims/reopen/${encodeURIComponent(id)}`, method: 'POST', body: {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     aimsRefresh: b.mutation({ query: id => ({ url: '/aims/refresh', method: 'POST', body: id ? { id } : {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     /* a property's Contracts tab: read live from Trust Legal (nothing is stored here) */
     legalContracts: b.mutation({ query: propertyId => ({ url: `/legal/contracts?propertyId=${encodeURIComponent(propertyId)}`, method: 'GET' }) }),

@@ -179,6 +179,14 @@ async function ltLookup(params) {
   return j.docs || []
 }
 
+/** Is this document still in Ledger Trace? { found } or { error } when it cannot be told. */
+export async function ledgerTraceHas(inv, ref) {
+  if (!ledgerTraceOn()) return { error: 'Ledger Trace is not connected.' }
+  const O = await models.owners.findById(inv.ownerId).lean()
+  if (!O?.vendorCode) return { error: `${O?.name || 'This owner'} has no vendor code.` }
+  try { return { found: (await ltLookup({ vendor: O.vendorCode, period: inv.period, ref })).length > 0 } } catch (e) { return { error: e.message } }
+}
+
 /** Returns { ok: true, ref, status, message } | { ok: false, choose: [docs], message } | { ok: false, message }. */
 export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   if (!ledgerTraceOn()) return { ok: false, message: 'Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).' }

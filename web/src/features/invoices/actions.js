@@ -70,6 +70,14 @@ export async function sendToAims(id) {
   await refreshRecord('invoices', id)
 }
 
+/** Admin: unlock an invoice whose document was deleted in AIMS / Ledger Trace, to correct it and send it again. True when open. */
+export async function reopenInvoice(id) {
+  let done = false
+  try { const r = await callApi('aimsReopen', id); toast(r.message, 'success'); done = true } catch (e) { toast(e.message, 'error') }
+  await refreshRecord('invoices', id)
+  return done
+}
+
 /** Ask AIMS where one invoice is now (Ledger Trace → AIMS → here). */
 export async function checkAims(id) {
   try { const r = await callApi('aimsRefresh', id); toast(r.message, r.data?.changed ? 'success' : 'info') } catch (e) { toast(e.message, 'error') }

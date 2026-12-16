@@ -150,6 +150,13 @@ export async function refreshFromAims({ ids } = {}) {
   return { asked: invs.length, changed, ltError }
 }
 
+/** AIMS's live answer about one invoice: { found, srn, so, … }. Throws if AIMS is down. */
+export async function aimsRow(id) {
+  const row = ((await ask('status/', { params: new URLSearchParams([['id', id]]) })).status || {})[id]
+  if (!row) throw Object.assign(new Error('AIMS did not say where this invoice is. Try again.'), { status: 502 })
+  return row
+}
+
 /* ---------- mapping: which AIMS service each lease, owner and type is booked against ---------- */
 
 /** Who is paid a lease's maintenance in a month: everyone's share, or the one payee chosen on the lease. */

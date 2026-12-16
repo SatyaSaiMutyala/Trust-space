@@ -1,6 +1,7 @@
 /* AIMS link (rent & maintenance booked there as service receipts) — see services/aims.js. Staff and admin only:
  *   GET  /api/aims/config        { on, from }: whether it is connected and the first month sent
  *   POST /api/aims/send/:id      send (or send again) one invoice
+ *   POST /api/aims/reopen/:id    admin only — unlock an invoice whose document was deleted there, to correct and resend it
  *   POST /api/aims/refresh       { id? } ask AIMS where the unpaid invoices (or one) are now
  *   GET  /api/aims/links         every lease, owner and type that is invoiced, with its AIMS service — and AIMS's lists
  *   PUT  /api/aims/links         { rows: [{ leaseId, ownerId, type, service }] }
@@ -8,6 +9,7 @@
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { aimsOn, aimsFrom, sendToAims, refreshFromAims, linkRows, aimsMasters, saveLinks, createService } from '../services/aims.js'
+import { reopenInvoice } from '../services/reopen.js'
 import { ok } from '../utils/respond.js'
 import { ApiError, badRequest } from '../utils/ApiError.js'
 
@@ -21,6 +23,11 @@ router.get('/config', (req, res) => ok(res, aimsOn() ? `Rent and maintenance fro
 router.post('/send/:id', async (req, res) => {
   const r = await sendToAims(req.params.id, who(req))
   if (!r.ok) throw badRequest(r.message)
+  return ok(res, r.message, r)
+})
+
+router.post('/reopen/:id', requireRole('admin'), async (req, res) => {
+  const r = await run(() => reopenInvoice(req.params.id, who(req)))
   return ok(res, r.message, r)
 })
 

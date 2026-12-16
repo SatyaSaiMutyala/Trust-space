@@ -1402,6 +1402,12 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
     // the vendor's water bill of the month, paid, is not taken for rent
     docs = [doc('GFP-2025-003', 1892, { category: 'PAYMENT TOWARDS WATER BILL' }), doc('INS-2025-004', inv.net, { category: 'RENT', status: 'Submitted', stage: 1, stageLabel: 'Registered', paidAmount: 0, paidOn: '', utr: '', payments: [] })]
     assert.equal((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.data.ref, 'INS-2025-004')
+    await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $set: { status: 'Submitted' } }) // paid by the voucher synced above
+    // admin takes it back for correction: only once the document is deleted there
+    assert.match((await call('POST', `/aims/reopen/${inv.id}`)).body.message, /INS-2025-004 is still in Ledger Trace/)
+    docs = []
+    assert.equal((await call('POST', `/aims/reopen/${inv.id}`)).status, 200)
+    const free = (await call('GET', `/invoices/${inv.id}`)).body.data; assert.deepEqual([free.lt, free.status], [undefined, 'Submitted'])
     await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $unset: { lt: 1 }, $set: { status: 'Approved' } })
     // two paid: the one with our net
     docs = [doc('COS-2025-011', 1), doc('COS-2025-013', inv.net)]
@@ -1664,6 +1670,20 @@ test('AIMS: rent and maintenance go there as service receipts, the status comes 
     const id2 = got[1].invoiceId; state[id2] = { found: false, label: 'SRN rejected in AIMS' }
     await refreshFromAims(); const lost = await get(id2); assert.equal(lost.aims.srn, undefined); assert.match(lost.aims.error, /rejected in AIMS/)
     delete state[id2]; assert.equal((await call('POST', `/aims/send/${id2}`)).status, 200)
+
+    // 3b · admin takes a sent invoice back: only once its receipt is gone from AIMS, then corrects and sends it again
+    const still = await call('POST', `/aims/reopen/${id2}`); assert.equal(still.status, 409); assert.match(still.body.message, /still in AIMS/)
+    assert.equal((await call('POST', `/aims/reopen/${id2}`, null, owner.accessToken)).status, 403)
+    const staff = await tokenFor('facilities@trustlab.example'); assert.equal((await call('POST', `/aims/reopen/${id2}`, null, staff.accessToken)).status, 403)
+    assert.equal((await call('POST', `/aims/reopen/${id}`)).status, 409, 'a paid invoice stays closed')
+    down = true; assert.equal((await call('POST', `/aims/reopen/${id2}`)).status, 502); down = false
+    assert.match((await get(id2)).aims.srn, /^SRN-/, 'still locked')
+    state[id2] = { found: false }; delete made[id2]
+    assert.equal((await call('POST', `/aims/reopen/${id2}`)).status, 200)
+    const open = await get(id2); assert.deepEqual([open.aims.srn, open.status], [undefined, 'Submitted']); assert.match(open.aims.was, /^SRN-/)
+    const fixed = await call('PATCH', `/invoices/${id2}`, { base: open.base - 100, desc: 'Corrected' }); assert.equal(fixed.status, 200, fixed.body.message)
+    delete state[id2]; assert.equal((await call('POST', `/aims/send/${id2}`)).status, 200)
+    assert.equal(got.at(-1).base, open.base - 100); assert.equal(got.at(-1).invoiceId, id2); assert.match((await get(id2)).aims.srn, /^SRN-/)
 
     // 4 · AIMS down: one try, the rest marked, all can be sent later
     down = true

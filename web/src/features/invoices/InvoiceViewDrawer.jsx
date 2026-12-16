@@ -1,17 +1,17 @@
 /* Invoice document, workflow and payment (prototype DRAWERS.invoiceView + invDoc + invStep / invReject / SUBMIT.reject / SUBMIT.pay). */
 import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
-import { S, prop, owner, partner, tenantOf, isOwner, remove, closeDrawer, openDrawer, useStore } from '../../store/store'
+import { S, APP, prop, owner, partner, tenantOf, isOwner, remove, closeDrawer, openDrawer, useStore } from '../../store/store'
 import { newInvoice, depAdjOpen } from '../../store/actions'
 import { inr, fmtD, perLabel, perRange, TODAY } from '../../domain/utils'
 import { invState, maskAcct } from '../../domain/lease'
 import { useLeaseDeposit } from '../leases/useLeaseDeposit'
 import DrawerLayout from '../../components/app/DrawerLayout'
-import { Btn, Panel, Cols } from '../../components/ui/Layout'
+import { Btn, Banner, Panel, Cols } from '../../components/ui/Layout'
 import { StatusChip, Timeline, ConfirmButton } from '../../components/ui/Status'
 import { PhotoStrip } from '../../components/ui/Media'
 import { FormGrid, Cell, TextInput } from '../../components/form/Fields'
-import { invStep, dlInvoice, rejectInvoice, payInvoice, checkLedgerTrace, sendToAims, checkAims } from './actions'
+import { invStep, dlInvoice, rejectInvoice, payInvoice, checkLedgerTrace, sendToAims, checkAims, reopenInvoice } from './actions'
 import { useAimsConfigQuery } from '../../app/api'
 
 /** The invoice as a printable document (prototype invDoc). */
@@ -129,11 +129,15 @@ export default function InvoiceViewDrawer({ d }) {
   const inAims = !!i.aims?.srn, locked = inLT || inAims
   const viaAims = !o && !!aimsCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.period >= aimsCfg.from // from this month on nothing goes straight to Ledger Trace
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
-  if (!locked && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
+  const edit = () => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })
+  if (!locked && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={edit}>Edit</Btn>)
   const aimsRun = async fn => { setSending(true); try { await fn(i.id) } finally { setSending(false) } }
-  if (viaAims && !locked && !['Paid', 'Rejected'].includes(i.status)) acts.push(<Btn primary key="aims" sx={WRAP} disabled={sending} onClick={() => aimsRun(sendToAims)}>{sending ? 'Sending…' : i.aims?.error ? 'Send again to AIMS' : 'Send to AIMS'}</Btn>)
+  // Admin: its document was deleted in AIMS / Ledger Trace — unlock it (both are asked first), correct it, send it again
+  if (locked && APP.user?.role === 'admin' && i.status !== 'Paid') acts.push(<ConfirmButton key="reopen" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Checking…' : 'Edit & send again'} confirmLabel="Deleted in AIMS and Ledger Trace? Click again" onConfirm={async () => { setSending(true); try { if (await reopenInvoice(i.id)) edit() } finally { setSending(false) } }} />)
+  const again = i.aims?.error || i.aims?.reopenedAt
+  if (viaAims && !locked && !['Paid', 'Rejected'].includes(i.status)) acts.push(<Btn primary key="aims" sx={WRAP} disabled={sending} onClick={() => aimsRun(sendToAims)}>{sending ? 'Sending…' : again ? 'Send again to AIMS' : 'Send to AIMS'}</Btn>)
   // an earlier month is never sent on its own (it may be in Ledger Trace by hand already): by hand only, and confirmed
-  else if (!o && !!aimsCfg?.on && !locked && ['Rent', 'Maintenance'].includes(i.type) && !['Paid', 'Rejected'].includes(i.status)) acts.push(<ConfirmButton key="aimsold" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Sending…' : i.aims?.error ? 'Send again to AIMS' : 'Send to AIMS'} confirmLabel="Not in Ledger Trace yet? Click again to send" onConfirm={() => aimsRun(sendToAims)} />)
+  else if (!o && !!aimsCfg?.on && !locked && ['Rent', 'Maintenance'].includes(i.type) && !['Paid', 'Rejected'].includes(i.status)) acts.push(<ConfirmButton key="aimsold" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Sending…' : again ? 'Send again to AIMS' : 'Send to AIMS'} confirmLabel="Not in Ledger Trace yet? Click again to send" onConfirm={() => aimsRun(sendToAims)} />)
   if (!o && inAims && aimsCfg?.on && i.status !== 'Paid') acts.push(<Btn primary key="aimsc" sx={WRAP} disabled={sending} onClick={() => aimsRun(checkAims)}>{sending ? 'Checking…' : 'Check status'}</Btn>)
   // linked to a Ledger Trace document by hand before: its status is not pushed here, so it is asked for
   if (!o && inLT && !inAims && i.lt.synced && i.status !== 'Paid') acts.push(<Btn primary key="ltc" sx={WRAP} disabled={sending} onClick={() => aimsRun(id => checkLedgerTrace(id, i.lt.ref))}>{sending ? 'Checking…' : 'Check status'}</Btn>)
@@ -153,6 +157,7 @@ export default function InvoiceViewDrawer({ d }) {
       </>}>
       {inAims && !o ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In AIMS as {i.aims.srn}</b>{i.aims.ltRef ? ` · Ledger Trace ${i.aims.ltRef}` : ''}{i.aims.label ? ` · ${i.aims.label}` : ''}. {i.aims.note ? `${i.aims.note}. ` : ''}Approval and payment happen there; this invoice updates on its own.</Box>
         : !o && !locked && i.aims?.error ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #F4B9B2', bgcolor: '#FDECEA', color: '#B42318', fontSize: 13.5 }}><b>Not sent to AIMS.</b> {i.aims.error} Then use “Send again to AIMS”.</Box> : null}
+      {!o && !locked && i.aims?.reopenedAt ? <Banner tone="info" sx={{ mb: 2 }}><span><b>Open for correction</b> (was {i.aims.was}). Edit it, then use “Send again to AIMS”.</span></Banner> : null}
       {inLT && i.lt.synced ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>Synced with Ledger Trace {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''} · {fmtD(i.lt.syncedAt)}. {i.status !== 'Paid' && !o ? 'Press “Check status” for its latest state.' : ''}</Box>
         : inLT ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In Ledger Trace as {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''}. Approval and payment happen there; this invoice updates on its own.</Box>
         : null}
