@@ -17,6 +17,13 @@ export function perRange(p, L) {
   return `${d(a)} – ${d(b)} ${p.slice(0, 4)}`
 }
 export function fy(s) { const [y, m] = s.split('-').map(Number); const st = m >= 4 ? y : y - 1; return String(st).slice(2) + '-' + String(st + 1).slice(2) }
+/** The next invoice number <prefix>/<fy>/<seq>: one after the highest of `numbers` (the owner's) in that series. Never
+ *  their count — after a deletion that gives a number still in use. */
+export function nextInvNumber(prefix, date, numbers) {
+  const head = `${prefix || 'INV'}/${fy(date)}/`
+  const last = numbers.reduce((a, n) => { const s = String(n || ''); return s.startsWith(head) ? Math.max(a, +s.slice(head.length) || 0) : a }, 0)
+  return head + String(last + 1).padStart(3, '0')
+}
 export const fmtD = s => s ? new Date(s.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 export const inr = n => '₹' + Math.round(+n || 0).toLocaleString('en-IN')
 export const by = (k, dir = 1) => (a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir

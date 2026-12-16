@@ -1,7 +1,7 @@
 /* Generate / upload / record an owner invoice (prototype DRAWERS.invoice + calcBox + P_meter + SUBMIT.invoice). */
 import { useRef, useState } from 'react'
 import { S, ALL, isOwner, role, prop, owner, scopeProps, closeDrawer, useStore } from '../../store/store'
-import { inr, fy, perLabel, TODAY, CUR, pctLabel } from '../../domain/utils'
+import { inr, nextInvNumber, perLabel, TODAY, CUR, pctLabel } from '../../domain/utils'
 import { leaseOf, schedRow, rentFor, calc, leaseOwners, isMulti, ownerShare, invoiceFor, TDS_BASE, TDS_NOPAN } from '../../domain/lease'
 import { INV_TYPES } from '../../domain/constants'
 import DrawerLayout from '../../components/app/DrawerLayout'
@@ -40,8 +40,7 @@ export default function InvoiceFormDrawer({ d }) {
   const pid = p.prop || (p.lease ? S.leases.find(l => l.id === p.lease)?.propertyId : '') || props[0]?.id || ''
   const mode = p.mode || 'generate'; const type = p.type || 'Rent'; const period = p.period || CUR
   const L = leaseOf(pid); const oid = isOwner() ? role().ownerId : (p.owner && leaseOwners(L, p.period || CUR).some(o => o.ownerId === p.owner) ? p.owner : leaseOwners(L, p.period || CUR)[0]?.ownerId || L?.ownerId); const O = owner(oid)
-  const seq = ALL.invoices.filter(i => i.ownerId === O?.id && fy(i.date) === fy(TODAY)).length + 1
-  const number = p.number ?? (O ? `${O.invPrefix || 'INV'}/${fy(TODAY)}/${String(seq).padStart(3, '0')}` : '')
+  const number = p.number ?? (O ? nextInvNumber(O.invPrefix, TODAY, ALL.invoices.filter(i => i.ownerId === O.id).map(i => i.number)) : '')
   let base = p.base
   const rS = L ? schedRow(L, period)?.split?.find(x => x.ownerId === oid) : null
   if (base === undefined) { base = type === 'Rent' ? (rS ? rS.rent - rS.adj : rentFor(L, period) * ownerShare(L, oid, 'rent')) : type === 'Maintenance' ? (rS ? rS.maint : (L?.maint || 0) * ownerShare(L, oid, 'maint')) : 0; base = Math.round(base) }

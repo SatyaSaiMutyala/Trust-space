@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { makeCtx, schedule, calc, splitAmt, escAmt, escSteps, tdsRateOf, leaseState, rentCell, depHeld, clearSchedCache, rentFor, allLeaseOwners, depositOwners, leaseOwners, isMulti } from '../lease.js'
-import { perRange } from '../util.js'
+import { nextInvNumber, perRange } from '../util.js'
 
 const D = JSON.parse(readFileSync(new URL('../../../backend/src/seed/sample-data.json', import.meta.url)))
 const TODAY = '2026-10-16'
@@ -175,4 +175,11 @@ test('the period of an invoice runs from the 1st to the last day of its month, c
   assert.equal(perRange('2026-11'), '1 Nov – 30 Nov 2026')
   assert.equal(perRange('2028-02'), '1 Feb – 29 Feb 2028')
   assert.equal(perRange('2026-11', { start: '2026-11-15', end: '2030-11-14' }), '15 Nov – 30 Nov 2026')
+})
+
+test('the next invoice number follows the highest in use, also after one was deleted', () => {
+  const used = ['RV/26-27/001', 'RV/26-27/003', 'RV/26-27/007', 'RV/25-26/040', 'OLD-99', undefined]
+  assert.equal(nextInvNumber('RV', '2026-12-16', used), 'RV/26-27/008')
+  assert.equal(nextInvNumber('RV', '2027-04-01', used), 'RV/27-28/001')
+  assert.equal(nextInvNumber('', '2026-12-16', []), 'INV/26-27/001')
 })

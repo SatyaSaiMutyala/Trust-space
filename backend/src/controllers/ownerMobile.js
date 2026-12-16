@@ -11,7 +11,7 @@ import { ApiError, notFound, badRequest } from '../utils/ApiError.js'
 import { reportContext, todayIST } from './reportContext.js'
 import { newId } from '../utils/ids.js'
 import { notify } from '../services/notify.js'
-import { leaseOwners, depositOwners, isMulti, schedRow, rentFor, ownerShare, calc, fy, perLabel, perAdd, inr, depShareAmt, depAdjusted, depHeld, depAdjs, invState } from '../../../shared/calc/index.js'
+import { leaseOwners, depositOwners, isMulti, schedRow, rentFor, ownerShare, calc, nextInvNumber, perLabel, perAdd, inr, depShareAmt, depAdjusted, depHeld, depAdjs, invState } from '../../../shared/calc/index.js'
 
 const INV_TYPES = ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other']
 const latestLease = (R, pid) => R.leases.filter(l => l.propertyId === pid).sort((a, b) => b.start.localeCompare(a.start))[0]
@@ -31,8 +31,7 @@ export async function invoiceDefaults(req, res) {
   if (!leaseOwners(L, per).some(o => o.ownerId === oid)) throw new ApiError(403, `You are not an owner on this lease for ${perLabel(per)}.`, { code: 'forbidden' })
   const row = schedRow(L, per, R.ctx); const x = row?.split?.find(s => s.ownerId === oid)
   const base = type === 'Rent' ? (x ? x.rent - x.adj : Math.round(rentFor(L, per) * ownerShare(L, oid, 'rent', per))) : type === 'Maintenance' ? (x ? x.maint : Math.round((+L.maint || 0) * ownerShare(L, oid, 'maint', per))) : 0
-  const seq = R.invoices.filter(i => i.ownerId === oid && fy(i.date) === fy(R.today)).length + 1
-  const number = `${O?.invPrefix || 'INV'}/${fy(R.today)}/${String(seq).padStart(3, '0')}`
+  const number = nextInvNumber(O?.invPrefix, R.today, R.invoices.filter(i => i.ownerId === oid).map(i => i.number))
   const dup = R.invoices.find(i => i.leaseId === L.id && i.ownerId === oid && i.type === type && i.period === per && i.status !== 'Rejected')
   const lastElec = R.invoices.filter(i => i.leaseId === L.id && i.type === 'Electricity' && i.reading?.close).sort((a, b) => b.period.localeCompare(a.period))[0]
   const c = calc(L, type, base, per, undefined, oid, R.ctx)

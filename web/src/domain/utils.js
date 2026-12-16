@@ -1,6 +1,6 @@
 /* Helpers for the web app. The pure date/number/CSV helpers live in shared/calc/util.js (used by the API too); this adds
    "today"-based and UI-only ones. */
-export { isoOf, addMonths, addDays, dayCount, perAdd, perDiff, perLabel, perRange, fy, fmtD, inr, by, num, toCsv } from '@calc/util.js'
+export { isoOf, addMonths, addDays, dayCount, perAdd, perDiff, perLabel, perRange, fy, nextInvNumber, fmtD, inr, by, num, toCsv } from '@calc/util.js'
 import { isoOf, daysFrom } from '@calc/util.js'
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
