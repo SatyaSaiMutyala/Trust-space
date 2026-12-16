@@ -13,7 +13,8 @@
  *
  * MAPPING   lease.aims = { "<ownerId>|Rent": { no: 'SVC-RNT-FAC-0001', provider } } — set only by /api/aims/links.
  *
- * Months before AIMS_FROM are untouched: they stay with the direct Ledger Trace link (services/ledgertrace.js).
+ * Months before AIMS_FROM are never sent on their own: they stay with the direct Ledger Trace link (services/ledgertrace.js).
+ * One of them can still be sent by hand ("Send to AIMS" on the invoice) when it is not in Ledger Trace yet.
  */
 import { env } from '../config/env.js'
 import { models } from '../models/index.js'
@@ -44,7 +45,6 @@ export function cannotSend(inv) {
   if (inv.lt?.ref) return `Already in Ledger Trace as ${inv.lt.ref}.`
   if (inv.status === 'Paid') return 'This invoice is already paid.'
   if (inv.status === 'Rejected') return 'A rejected invoice is not sent.'
-  if (inv.period < aimsFrom()) return `Invoices before ${perLabel(aimsFrom())} are not sent to AIMS.`
   return ''
 }
 
@@ -161,7 +161,7 @@ export function maintSplit(L, row, ownerById) {
 
 /** Every lease, owner and type that will be invoiced, with the AIMS service chosen for it. */
 export async function linkRows() {
-  const today = todayIST(); const from = [aimsFrom(), today.slice(0, 7)].sort().at(-1)
+  const today = todayIST(); const from = today.slice(0, 7)
   const [leases, owners, props] = await Promise.all([
     models.leases.find({ status: { $ne: 'Draft' }, end: { $gte: `${from}-01` } }).lean(), models.owners.find({}).lean(), models.properties.find({}).lean(),
   ])

@@ -1671,9 +1671,12 @@ test('AIMS: rent and maintenance go there as service receipts, the status comes 
     assert.ok(gen2.length > 1 && gen2.every(c => /^not sent/.test(c.aims))); assert.ok(gen2.slice(1).every(c => /failed earlier in this run/.test(c.aims)))
     assert.equal((await call('POST', '/aims/refresh')).status, 502)
     down = false; assert.equal((await call('POST', `/aims/send/${gen2[0].id}`)).status, 200)
-    // months before AIMS_FROM never go there
-    const old = (await call('GET', '/invoices?type=Rent&open=true&limit=100')).body.data.find(x => x.period < PER && !x.lt?.ref)
-    if (old) assert.match((await call('POST', `/aims/send/${old.id}`)).body.message, /are not sent to AIMS/)
+    // a month before AIMS_FROM is not sent on its own, but can be sent by hand
+    const sentBefore = got.length
+    const early = (await call('POST', '/invoices/generate', { period: '2028-05', types: ['Rent'] })).body.data.created
+    assert.ok(early.length && early.every(c => !c.aims)); assert.equal(got.length, sentBefore)
+    const e1 = early.find(c => c.leaseRef === left.leaseRef) || early[0]
+    const hand = await call('POST', `/aims/send/${e1.id}`); assert.equal(hand.status, 200, hand.body.message); assert.match((await get(e1.id)).aims.srn, /^SRN-/)
   } finally {
     Object.assign(env.aims, saved); Object.assign(env.ledgertrace, savedLt); aims.close(); lt.close()
   }
