@@ -60,7 +60,7 @@ export default function OwnerInvoicesScreen() {
           : error ? <ErrorState title={`Couldn't load your ${word}`} body={errorMessage(error)} action="Try again" onAction={refetch} />
             : !items.length ? (
               <EmptyState title={narrowed ? `No ${word} match` : cs ? 'No payments yet' : 'No invoices yet'}
-                body={narrowed ? 'Try another word or clear the filters.' : cs ? 'Your rent payments appear here on the 1st of each month.' : 'Rent invoices appear here on the 1st of each month.'}
+                body={narrowed ? 'Try another word or clear the filters.' : cs ? 'Your rent payments appear here on the 1st of each month, or on the 28th if your rent is paid in arrears.' : 'Rent invoices appear here on the 1st of each month, or on the 28th if your rent is paid in arrears.'}
                 action={narrowed ? 'Clear filters' : undefined} onAction={narrowed ? clearAll : undefined} />
             ) : items.map((x, i) => {
               const st = invState(x, today);

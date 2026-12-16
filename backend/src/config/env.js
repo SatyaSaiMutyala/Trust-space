@@ -33,6 +33,14 @@ export const env = {
     /** First rent month sent (YYYY-MM). Earlier months were handled in Ledger Trace by hand and are never sent, so nothing is entered twice. Blank = from the current month. */
     from: /^\d{4}-\d{2}$/.test(process.env.LEDGERTRACE_FROM || '') ? process.env.LEDGERTRACE_FROM : '',
   },
+  /** AIMS (Overheads): rent & maintenance invoices are booked there as service receipts, and go on to Ledger Trace from there (services/aims.js). */
+  aims: {
+    url: process.env.AIMS_URL || '', // e.g. https://aims.mytrustlab.co.in — blank = not connected
+    apiKey: process.env.AIMS_API_KEY || '', // AIMS's TRUSPACE_API_KEY
+    timeoutMs: (Number(process.env.AIMS_TIMEOUT) || 30) * 1000,
+    /** First month sent to AIMS (YYYY-MM). Earlier months stay with the direct Ledger Trace link. */
+    from: /^\d{4}-\d{2}$/.test(process.env.AIMS_FROM || '') ? process.env.AIMS_FROM : '2027-01',
+  },
   /** Trust Legal (contracts): it reads the property list from here (/api/legal/properties) and the property's Contracts tab
       reads that property's contracts from it. One shared key both ways: Trust Legal's TRUSPACE_API_KEY. */
   trustlegal: {

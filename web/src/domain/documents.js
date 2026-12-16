@@ -1,11 +1,11 @@
 /* Downloadable invoice document — ported verbatim from the prototype (invDoc / invoiceHTML). */
 import { S, prop, owner, partner, tenantOf } from '../store/store'
-import { esc, fmtD, perLabel, inr } from './utils'
+import { esc, fmtD, perLabel, perRange, inr } from './utils'
 import { maskAcct } from './lease'
 
 export function invDocHTML(i, P, O, L) {
   return `<div class="invdoc"><div class="split"><div><div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#666">${i.gst ? 'Tax invoice' : 'Invoice'}${i.source === 'Uploaded' ? ' · uploaded copy on file' : ''}</div><h2>${esc(O?.name || '')}</h2><div>${esc(O?.address || '')}</div><div>PAN ${esc(O?.pan || '—')}${O?.gstin ? ' · GSTIN ' + esc(O.gstin) : ''}</div></div>
-    <div style="text-align:right"><div><b>No.</b> <span class="mono">${esc(i.number)}</span></div><div><b>Date</b> ${fmtD(i.date)}</div><div><b>Due</b> ${fmtD(i.dueDate)}</div><div><b>Period</b> ${perLabel(i.period)}</div></div></div>
+    <div style="text-align:right"><div><b>No.</b> <span class="mono">${esc(i.number)}</span></div><div><b>Date</b> ${fmtD(i.date)}</div><div><b>Due</b> ${fmtD(i.dueDate)}</div><div><b>Period</b> ${perRange(i.period, L)}</div></div></div>
     <div><b>Bill to</b><br>${P && P.managedBy === 'franchise' ? `${esc(tenantOf(P))}<br>${esc(partner(P.partnerId)?.city || '')} · TrustLab franchise partner` : 'TrustLab Diagnostics Private Limited<br>#31, Street No. 5, Prakash Nagar, Begumpet, Hyderabad – 500016<br>CIN U85100TG2020PTC143059'}</div>
     <div><b>Premises</b> ${esc(P?.name || '')} (${esc(P?.code || '')}), ${esc(P?.address || '')}, ${esc(P?.city || '')}${L ? ` · Lease ${esc(L.ref)}` : ''}</div>
     <div style="overflow-x:auto"><table><thead><tr><th>Description</th><th style="text-align:right">Amount</th></tr></thead><tbody>

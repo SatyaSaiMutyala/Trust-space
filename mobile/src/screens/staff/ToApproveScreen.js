@@ -6,7 +6,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs, gutter, shadows } from '../../theme';
 import { Screen, AppText, Header, Stepper, Avatar, Icon, Footer, Button, SwipeToApprove, KeyValueRow, Skeleton, ErrorState, EmptyState, BottomSheet, Input, Chip } from '../../components';
-import { useListQuery, useOneQuery, usePatchRecordMutation, errorMessage, inr, perLabel, fmtDate } from '../../store/api';
+import { useListQuery, useOneQuery, usePatchRecordMutation, errorMessage, inr, perLabel, perRange, fmtDate } from '../../store/api';
 import { useLookup } from '../../store/hooks';
 import { useAppSelector } from '../../store/hooks';
 import { useAccess } from '../../store/access';
@@ -22,14 +22,14 @@ export default function ToApproveScreen() {
   const wanted = route.params?.id;
   const queue = useListQuery({ resource: 'invoices', params: { status: 'Verified', sort: 'date', order: 'asc', limit: 50 } });
   const single = useOneQuery({ resource: 'invoices', id: wanted }, { skip: !wanted });
-  const owners = useLookup('owners'); const props = useLookup('properties');
+  const owners = useLookup('owners'); const props = useLookup('properties'); const leases = useLookup('leases');
   const [patch, patchState] = usePatchRecordMutation();
   const [i, setI] = useState(0);
   const [done, setDone] = useState({}); // id → 'Approved' | 'Rejected' (this session, so the card stays visible for Undo)
   const [reject, setReject] = useState(false);
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
-  const base = (queue.data?.data || []).filter(x => !x.lt?.ref); // invoices in Ledger Trace are approved there, not here
+  const base = (queue.data?.data || []).filter(x => !x.lt?.ref && !x.aims?.srn); // invoices in Ledger Trace or AIMS are approved there, not here
   const list = wanted && single.data?.data ? [single.data.data, ...base.filter(x => x.id !== wanted)] : base;
   const inv = list[i];
   const loading = queue.isLoading || (wanted && single.isLoading);
@@ -91,6 +91,7 @@ export default function ToApproveScreen() {
                     </View>
                     <AppText variant="body" color="muted" style={styles.period}>{perLabel(inv.period)} {inv.voucher ? 'rent payment' : inv.type.toLowerCase()}, net payable · {inv.number}</AppText>
                     <AppText variant="monoXxl" style={styles.net} numberOfLines={1} adjustsFontSizeToFit>{inr(inv.net)}</AppText>
+                    <KeyValueRow label="Period" value={perRange(inv.period, leases.byId[inv.leaseId])} mono={false} />
                     <KeyValueRow label={inv.type === 'Rent' ? 'Rent' : inv.type} value={inr(inv.base)} />
                     {inv.gst ? <KeyValueRow label="GST 18%" value={`+ ${inr(inv.gst)}`} /> : inv.rcm ? <KeyValueRow label="GST under RCM (paid by us)" value={inr(inv.rcm)} /> : null}
                     {inv.tds ? <KeyValueRow label={`TDS ${inv.tdsRate || 10}%`} value={`– ${inr(inv.tds)}`} valueColor={colors.coral} /> : null}

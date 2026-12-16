@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { makeCtx, schedule, calc, splitAmt, escAmt, escSteps, tdsRateOf, leaseState, rentCell, depHeld, clearSchedCache, rentFor, allLeaseOwners, depositOwners, leaseOwners, isMulti } from '../lease.js'
+import { perRange } from '../util.js'
 
 const D = JSON.parse(readFileSync(new URL('../../../backend/src/seed/sample-data.json', import.meta.url)))
 const TODAY = '2026-10-16'
@@ -167,4 +168,11 @@ test('a repeating rent change: 10% every 12 months from 2030 until Mar 2035 paus
   assert.equal(rentFor(L, '2032-10'), 40486); assert.equal(rentFor(L, '2035-04'), Math.round(48989 * 1.15)); assert.equal(ne(L, '2035-05-01'), '2036-04-01')
   const M = { ...L, rentSteps: [{ id: 'a', from: '2030-04-01', kind: 'pct', value: 10, every: 12 }, { id: 'b', from: '2033-04-01', kind: 'rent', value: 50000 }] }
   assert.deepEqual(resolvedRentSteps(M).map(s => [s.from, s.rent]), [['2030-04-01', 33459], ['2031-04-01', 36805], ['2032-04-01', 40486], ['2033-04-01', 50000]])
+})
+
+test('the period of an invoice runs from the 1st to the last day of its month, cut to the lease', () => {
+  assert.equal(perRange('2026-12'), '1 Dec – 31 Dec 2026')
+  assert.equal(perRange('2026-11'), '1 Nov – 30 Nov 2026')
+  assert.equal(perRange('2028-02'), '1 Feb – 29 Feb 2028')
+  assert.equal(perRange('2026-11', { start: '2026-11-15', end: '2030-11-14' }), '15 Nov – 30 Nov 2026')
 })

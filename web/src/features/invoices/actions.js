@@ -69,6 +69,18 @@ export async function sendToLedgerTrace(id) {
   await refreshRecord('invoices', id) // the open drawer shows "In Ledger Trace" (or why not) at once
 }
 
+/** Send (or send again) one rent or maintenance invoice to AIMS, where it becomes a service receipt. */
+export async function sendToAims(id) {
+  try { const r = await callApi('aimsSend', id); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
+  await refreshRecord('invoices', id)
+}
+
+/** Ask AIMS where one invoice is now (Ledger Trace → AIMS → here). */
+export async function checkAims(id) {
+  try { const r = await callApi('aimsRefresh', id); toast(r.message, r.data?.changed ? 'success' : 'info') } catch (e) { toast(e.message, 'error') }
+  await refreshRecord('invoices', id)
+}
+
 /** Sync one invoice from Ledger Trace (owner's vendor code + month). Returns the documents to choose from when
  *  several match, else null. ref = the one chosen. */
 export async function syncFromLedgerTrace(id, ref) {

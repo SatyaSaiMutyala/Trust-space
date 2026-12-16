@@ -12,12 +12,14 @@
  *   queue), Paid (with paid on, UTR, amount). The invoice follows: its status, the payment details, the activity log,
  *   and the owner's notification. Once an invoice is in Ledger Trace, approval and payment happen only there.
  *
- * Electricity, water and maintenance are not sent yet (rent only).
+ * Electricity, water and maintenance are not sent (rent only). From AIMS_FROM on, rent and maintenance go to AIMS
+ * instead, and reach Ledger Trace from there (services/aims.js); this link keeps serving the months before it.
  */
 import crypto from 'node:crypto'
 import { env } from '../config/env.js'
 import { models } from '../models/index.js'
 import { notify } from './notify.js'
+import { viaAims } from './aims.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => (p ? `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}` : '')
@@ -34,6 +36,8 @@ export function cannotSend(inv) {
   if (!inv) return 'Invoice not found.'
   if (inv.type !== 'Rent') return 'Only rent invoices go to Ledger Trace for now.'
   if (inv.lt?.ref) return `Already in Ledger Trace as ${inv.lt.ref}.`
+  if (inv.aims?.srn) return `In AIMS as ${inv.aims.srn}: it goes to Ledger Trace from there.`
+  if (viaAims(inv)) return `Rent for ${perLabel(inv.period)} goes through AIMS, not straight to Ledger Trace.`
   if (inv.status === 'Paid') return 'This invoice is already paid.'
   if (inv.status === 'Rejected') return 'A rejected invoice is not sent.'
   if (inv.period < ledgerTraceFrom()) return `Rent before ${perLabel(ledgerTraceFrom())} is not sent: earlier months are handled in Ledger Trace by hand, so sending would enter it twice.`
@@ -181,6 +185,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   const inv = await models.invoices.findById(id).lean()
   if (!inv) return { ok: false, message: 'Invoice not found.' }
   if (inv.status === 'Rejected') return { ok: false, message: 'A rejected invoice is not synced.' }
+  if (inv.aims?.srn) return { ok: false, message: `In AIMS as ${inv.aims.srn}: its status comes from there.` }
   if (!SYNC_TYPES.includes(inv.type)) return { ok: false, message: `Only rent and maintenance invoices are synced from Ledger Trace (this is ${inv.type}).` }
   const O = await models.owners.findById(inv.ownerId).lean()
   if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code. Map them first (Owners → Map Ledger Trace vendors).` }

@@ -9,10 +9,11 @@ import Box from '@mui/material/Box'
 import { S, prop, closeDrawer, toast } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
-import { TODAY, perAdd, perLabel, fy, inr, fmtD } from '../../domain/utils'
+import { TODAY, perAdd, perLabel, perRange, fy, inr, fmtD } from '../../domain/utils'
 import { leasesOfOwner, leaseState, ownerShare } from '../../domain/lease'
 import DrawerLayout from '../../components/app/DrawerLayout'
 import { Btn, Panel } from '../../components/ui/Layout'
+import { useAimsConfigQuery } from '../../app/api'
 
 const thisMonth = TODAY.slice(0, 7)
 /** This owner's own monthly maintenance on the lease (their share of the fixed monthly amount, as set per owner on the
@@ -34,6 +35,7 @@ export default function RentGenerateDrawer() {
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
+  const aims = useAimsConfigQuery().data?.data
 
   // owners with a lease that is not a draft (co-owners and co-shares included); maintenance only → only owners with a
   // share of fixed monthly maintenance on such a lease (the only maintenance that is generated)
@@ -63,6 +65,8 @@ export default function RentGenerateDrawer() {
       const body = { periods: sorted, types, ...(Object.keys(custom).length ? { dates: custom } : {}), ...(everyone ? {} : { ownerIds: picked }) }
       const r = await callApi('invoicesGenerate', body)
       toast(r.message, r.data?.created?.length ? 'success' : 'info')
+      // some did not reach AIMS: stay open and show which, and why
+      if (r.data?.created?.some(c => /^not sent/.test(c.aims || ''))) { setResult({ message: r.message, ...r.data }); return }
       // invoices raised → close and show them; nothing raised → stay open with the reasons
       if (r.data?.created?.length) { await done(); return }
       setResult({ message: r.message, ...r.data })
@@ -84,7 +88,7 @@ export default function RentGenerateDrawer() {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {['Rent', 'Maintenance'].map(t => <Box key={t} component="button" type="button" aria-pressed={types.includes(t)} sx={chip(types.includes(t))} onClick={() => toggle(types, setTypes, t)}>{t}</Box>)}
         </Box>
-        <p className="small muted" style={{ margin: '10px 0 0' }}>Maintenance is raised only for leases with “Fixed monthly” maintenance, for each owner’s share; TDS only where the lease ticks TDS on maintenance. It is not sent to Ledger Trace — when it is paid there, use Sync from Ledger Trace → Maintenance to bring the payment here.</p>
+        <p className="small muted" style={{ margin: '10px 0 0' }}>Maintenance is raised only for leases with “Fixed monthly” maintenance, for each owner’s share; TDS only where the lease ticks TDS on maintenance.{aims?.on ? ` From ${perLabel(aims.from)}, rent and maintenance go to AIMS as service receipts, and their status comes back here.` : ' It is not sent to Ledger Trace — when it is paid there, use Sync from Ledger Trace → Maintenance to bring the payment here.'}</p>
       </Panel>
 
       <Panel title={<h3>2. Months</h3>} sub={months.length ? [...months].sort().map(perLabel).join(', ') : 'Choose at least one month'}>
@@ -146,8 +150,8 @@ export default function RentGenerateDrawer() {
         <Panel title={<h3>Result</h3>} sub={result.message} sx={{ mt: 2 }}>
           {created.length ? (
             <table className="tbl" style={{ width: '100%' }}>
-              <thead><tr><th>Month</th><th>Type</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}</tr></thead>
-              <tbody>{created.map(c => <tr key={c.id}><td>{perLabel(c.period || result.period)}</td><td>{c.type || 'Rent'}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}</tr>)}</tbody>
+              <thead><tr><th>Period</th><th>Type</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}{created.some(c => c.aims) ? <th>AIMS</th> : null}</tr></thead>
+              <tbody>{created.map(c => <tr key={c.id}><td style={{ whiteSpace: 'nowrap' }}>{perRange(c.period || result.period)}</td><td>{c.type || 'Rent'}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}{created.some(x => x.aims) ? <td className="small">{c.aims || '—'}</td> : null}</tr>)}</tbody>
             </table>
           ) : <p className="small muted" style={{ margin: 0 }}>No new invoices.</p>}
           {skipped.length ? (

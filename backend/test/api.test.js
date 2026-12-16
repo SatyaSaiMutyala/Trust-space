@@ -1575,7 +1575,7 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   await runIfDue('2028-02-15'); assert.equal((await inv('2028-02', 'l2')).length, 0, 'still waiting mid-month')
   await runIfDue('2028-02-28')
   const arr = await inv('2028-02', 'l2'); assert.ok(arr.length, 'arrears lease billed on the 28th')
-  assert.ok(arr.every(i => i.date === '2028-02-28'), 'dated the 28th'); assert.ok(arr.every(i => i.dueDate >= '2028-03-01'), 'due next month')
+  assert.ok(arr.every(i => i.date === '2028-02-28'), 'dated the 28th'); assert.ok(arr.every(i => /for Feb 2028/.test(i.desc)), 'for that same month'); assert.ok(arr.every(i => i.dueDate >= '2028-03-01'), 'due next month')
   assert.ok((await InvoiceRun.findById('rent-2028-02').lean()).parts.arrears)
   assert.equal(await runIfDue('2028-02-28'), null, 'nothing twice')
   // the 28th missed (server down to month-end): caught up on the next start, still dated the 28th
@@ -1584,4 +1584,97 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   await runIfDue('2028-04-02')
   const late = await inv('2028-03', 'l2'); assert.ok(late.length && late.every(i => i.date === '2028-03-28'), 'missed 28th caught up')
   assert.ok(leaseRefs.l2)
+})
+
+test('AIMS: rent and maintenance go there as service receipts, the status comes back, and Ledger Trace is not sent to directly', async () => {
+  const http = await import('node:http')
+  const { env } = await import('../src/config/env.js')
+  const { refreshFromAims } = await import('../src/services/aims.js')
+  const PER = '2028-07', NEXT = '2028-08'
+  // a fake AIMS that answers like the real one (backend/core/services/truspace.py)
+  const services = []; const got = []; const made = {}; let state = {}, ltError = '', down = false; const ltHits = []
+  const aims = http.createServer((req, res) => {
+    let raw = ''; req.on('data', c => { raw += c }); req.on('end', () => {
+      const say = (code, b) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(b)) }
+      const u = new URL(req.url, 'http://x'); const body = raw ? JSON.parse(raw) : null
+      if (down) return say(500, { error: 'boom' })
+      if (req.headers['x-api-key'] !== 'aims-key') return say(401, { error: 'bad key' })
+      if (u.pathname.endsWith('/masters/')) return say(200, { ok: true, services, vendors: [], heads: [], depts: [], branches: [] })
+      if (u.pathname.endsWith('/service/')) { const s = { no: `SVC-${services.length + 1}`, provider: body.provider, head: body.head, branch: body.branch, item: body.item, amount: body.amount, body }; services.push(s); return say(200, { ok: true, service: s }) }
+      if (u.pathname.endsWith('/invoice/')) { got.push(body); if (body.base > 9e9) return say(409, { error: 'no' }); const existing = !!made[body.invoiceId]; made[body.invoiceId] ||= `SRN-${Object.keys(made).length + 1}`; return say(200, { ok: true, srn: made[body.invoiceId], so: 'SO-1', service: body.service, provider: 'x', existing }) }
+      const ids = u.searchParams.getAll('id')
+      return say(200, { ok: true, ltError, status: Object.fromEntries(ids.map(id => [id, state[id] || { found: true, srn: made[id], so: 'SO-1', status: 'Submitted', label: 'SRN posted in AIMS, to be sent to LedgerTrace', lt: null }])) })
+    })
+  })
+  const lt = http.createServer((req, res) => { ltHits.push(req.url); res.writeHead(500); res.end('{}') })
+  await new Promise(r => aims.listen(0, r)); await new Promise(r => lt.listen(0, r))
+  const saved = { ...env.aims }, savedLt = { ...env.ledgertrace }
+  Object.assign(env.aims, { url: `http://127.0.0.1:${aims.address().port}`, apiKey: 'aims-key', from: PER })
+  Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'k', statusKey: 's', from: '2027-01' })
+  const get = async id => (await call('GET', `/invoices/${id}`)).body.data
+  try {
+    assert.deepEqual((await call('GET', '/aims/config')).body.data, { on: true, from: PER })
+    const owner = await tokenFor('sr.kondapalli@example.com')
+    assert.equal((await call('GET', '/aims/links', null, owner.accessToken)).status, 403)
+
+    // 1 · every lease, owner and type is listed; create a service for all but one
+    const links = await call('GET', '/aims/links'); assert.equal(links.status, 200, links.body.message)
+    const rows = links.body.data.rows; assert.ok(rows.length > 3 && rows.some(r => r.type === 'Maintenance') && rows.every(r => r.amount > 0 && !r.service))
+    const left = rows.find(r => r.type === 'Rent')
+    for (const r of rows) if (r !== left) { const x = await call('POST', '/aims/service', { leaseId: r.leaseId, ownerId: r.ownerId, type: r.type, provider: r.owner, head: 'Rent', branch: 'B' }); assert.equal(x.status, 200, x.body.message) }
+    assert.ok(services.every(s => s.body.amount > 0 && ['194I', '206AA'].includes(s.body.tdsSection)))
+    assert.ok(services.some(s => s.body.tdsRate > 0), 'TDS rate from the lease')
+    const key = r => ({ leaseId: r.leaseId, ownerId: r.ownerId, type: r.type })
+    assert.match((await call('PUT', '/aims/links', { rows: [{ ...key(left), service: 'SVC-1' }] })).body.message, /chosen for both/)
+    assert.match((await call('PUT', '/aims/links', { rows: [{ ...key(left), service: 'SVC-999' }] })).body.message, /not an approved, active service/)
+    // the mapping cannot be changed by saving the lease
+    await call('PATCH', `/leases/${left.leaseId}`, { aims: { x: { no: 'HACK' } } })
+    assert.ok(!(await call('GET', `/leases/${left.leaseId}`)).body.data.aims?.x)
+
+    // 2 · generating sends rent and maintenance once each; the unmapped one says why and does not stop the rest
+    const gen = await call('POST', '/invoices/generate', { period: PER }); assert.equal(gen.status, 200)
+    const made1 = gen.body.data.created; assert.ok(made1.some(c => c.type === 'Maintenance'))
+    const miss = made1.filter(c => !/^SRN-/.test(c.aims)); assert.equal(miss.length, 1, JSON.stringify(miss)); assert.match(miss[0].aims, /No AIMS service is chosen/)
+    assert.equal(got.length, made1.length - 1); assert.equal(ltHits.length, 0, 'nothing straight to Ledger Trace')
+    const p = got[0]; assert.equal(p.period, PER); assert.ok(p.periodFrom >= `${PER}-01` && p.periodTo <= `${PER}-31`); assert.equal(p.net, p.total - p.tds.amount); assert.match(p.service, /^SVC-/)
+    const id = p.invoiceId; const inv = await get(id); assert.match(inv.aims.srn, /^SRN-/)
+    // map it, then send again
+    services.push({ no: 'SVC-LEFT', provider: left.owner, head: 'Rent', branch: 'B', item: '' })
+    assert.equal((await call('PUT', '/aims/links', { rows: [{ ...key(left), service: 'SVC-LEFT' }] })).status, 200)
+    assert.match((await call('POST', `/ledgertrace/send/${miss[0].id}`)).body.message, /goes through AIMS/)
+    assert.equal((await call('POST', `/aims/send/${miss[0].id}`)).status, 200)
+    assert.match((await call('POST', `/aims/send/${miss[0].id}`)).body.message, /Already in AIMS/)
+    assert.equal((await get(miss[0].id)).aims.error, undefined)
+
+    // 3 · locked here; the status follows Ledger Trace through AIMS
+    const no = await call('PATCH', `/invoices/${id}`, { status: 'Approved' }); assert.equal(no.status, 409); assert.match(no.body.message, /in AIMS as SRN-/)
+    assert.equal((await call('DELETE', `/invoices/${id}`)).status, 409)
+    const row = x => ({ found: true, srn: inv.aims.srn, so: 'SO-1', ...x })
+    state[id] = row({ status: 'Verified', label: 'CMD approval', lt: { ref: 'COS-9', stage: 3 } })
+    assert.equal((await call('POST', '/aims/refresh')).body.data.changed, 1)
+    assert.equal((await refreshFromAims()).changed, 0, 'nothing new, nothing written')
+    assert.equal((await get(id)).status, 'Verified'); assert.equal((await get(id)).aims.ltRef, 'COS-9')
+    // Ledger Trace does not answer AIMS: what is known stays
+    ltError = 'LedgerTrace is down'; state[id] = row({ status: 'Submitted', label: 'Sent', lt: null })
+    assert.equal((await refreshFromAims()).changed, 0); assert.equal((await get(id)).status, 'Verified'); ltError = ''
+    state[id] = row({ status: 'Paid', label: 'Paid', lt: { ref: 'COS-9', stage: 9, paidOn: '2028-07-08', utr: 'UTR77', paidAmount: p.net } })
+    await refreshFromAims({ ids: [id] })
+    const paid = await get(id); assert.deepEqual([paid.status, paid.paidDate, paid.utr, paid.paidAmount], ['Paid', '2028-07-08', 'UTR77', p.net])
+    // the receipt was cancelled in AIMS: it can be sent again
+    const id2 = got[1].invoiceId; state[id2] = { found: false, label: 'SRN rejected in AIMS' }
+    await refreshFromAims(); const lost = await get(id2); assert.equal(lost.aims.srn, undefined); assert.match(lost.aims.error, /rejected in AIMS/)
+    delete state[id2]; assert.equal((await call('POST', `/aims/send/${id2}`)).status, 200)
+
+    // 4 · AIMS down: one try, the rest marked, all can be sent later
+    down = true
+    const gen2 = (await call('POST', '/invoices/generate', { period: NEXT })).body.data.created
+    assert.ok(gen2.length > 1 && gen2.every(c => /^not sent/.test(c.aims))); assert.ok(gen2.slice(1).every(c => /failed earlier in this run/.test(c.aims)))
+    assert.equal((await call('POST', '/aims/refresh')).status, 502)
+    down = false; assert.equal((await call('POST', `/aims/send/${gen2[0].id}`)).status, 200)
+    // months before AIMS_FROM never go there
+    const old = (await call('GET', '/invoices?type=Rent&open=true&limit=100')).body.data.find(x => x.period < PER && !x.lt?.ref)
+    if (old) assert.match((await call('POST', `/aims/send/${old.id}`)).body.message, /are not sent to AIMS/)
+  } finally {
+    Object.assign(env.aims, saved); Object.assign(env.ledgertrace, savedLt); aims.close(); lt.close()
+  }
 })

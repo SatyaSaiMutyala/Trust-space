@@ -124,8 +124,9 @@ export function crudController(cfg) {
   /** An invoice that is in Ledger Trace is approved and paid there: its status, amounts and payment can't change here. */
   const LT_LOCKED = ['status', 'base', 'gst', 'rcm', 'tds', 'total', 'net', 'period', 'type', 'ownerId', 'propertyId', 'leaseId', 'number', 'paidDate', 'utr', 'paidAmount', 'tdsDeducted']
   const ltGuard = (existing, body) => {
-    if (cfg.path !== 'invoices' || !existing?.lt?.ref) return
+    if (cfg.path !== 'invoices' || !(existing?.lt?.ref || existing?.aims?.srn)) return
     const touched = body === null ? ['delete'] : LT_LOCKED.filter(k => body[k] !== undefined && JSON.stringify(body[k]) !== JSON.stringify(existing[k]))
+    if (touched.length && existing.aims?.srn) throw new ApiError(409, `This invoice is in AIMS as ${existing.aims.srn}. It is approved and paid from there; the status here follows it.`, { code: 'in_aims' })
     if (touched.length) throw new ApiError(409, `This invoice is in Ledger Trace as ${existing.lt.ref}. Its approval and payment happen there; the status here follows Ledger Trace.`, { code: 'in_ledgertrace' })
   }
   /** A lease's termination changes only through the Termination tab, and a closed one locks the lease. */

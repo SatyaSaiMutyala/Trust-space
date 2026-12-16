@@ -7,7 +7,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { colors, ms, s, vs } from '../../theme';
 import { Screen, AppText, Header, Chip, Stepper, Card, KeyValueRow, SectionHeader, ListRow, Icon, IconButton, Button, Footer, ConfirmDialog, ErrorState, SkeletonScreen, PhotoArch } from '../../components';
 import { useAppSelector, useLookup } from '../../store/hooks';
-import { useOneQuery, useDeleteRecordMutation, errorMessage, inr, perLabel, fmtDate, invState, todayISO, fileUrl } from '../../store/api';
+import { useOneQuery, useDeleteRecordMutation, errorMessage, inr, perLabel, perRange, fmtDate, invState, todayISO, fileUrl } from '../../store/api';
 
 const TONE = { Paid: 'teal', Approved: 'teal', Verified: 'blue', Submitted: 'blue', Overdue: 'coral', Rejected: 'coral' };
 const LABEL = { Submitted: 'Sent', Verified: 'Checked', Approved: 'Approved', Paid: 'Paid', Overdue: 'Overdue', Rejected: 'Rejected' };
@@ -21,7 +21,7 @@ export default function OwnerInvoiceScreen() {
   const { id } = useRoute().params || {};
   const { user, mediaToken } = useAppSelector(st => st.auth);
   const q = useOneQuery({ resource: 'invoices', id }, { skip: !id });
-  const props = useLookup('properties');
+  const props = useLookup('properties'); const leases = useLookup('leases');
   const [withdraw, { isLoading: removing }] = useDeleteRecordMutation();
   const [askWithdraw, setAskWithdraw] = useState(false);
   const [err, setErr] = useState('');
@@ -42,7 +42,7 @@ export default function OwnerInvoiceScreen() {
   };
   const footer = !inv ? null
     : inv.status === 'Rejected' && !inv.voucher ? <Button title="Raise corrected invoice" variant="primary" full icon="file-text" onPress={() => nav.navigate('NewInvoice', { propertyId: inv.propertyId, type: inv.type, period: inv.period })} />
-      : inv.status === 'Submitted' && !inv.voucher && !inv.lt?.ref ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
+      : inv.status === 'Submitted' && !inv.voucher && !inv.lt?.ref && !inv.aims?.srn ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
         : null;
   return (
     <Screen footer={footer || err ? <Footer hint={err || (inv?.status === 'Submitted' ? 'Not checked yet. You can still withdraw it and send a corrected one.' : undefined)} hintColor={err ? 'coralInk' : 'muted'}>{footer}</Footer> : null}>
@@ -90,6 +90,7 @@ export default function OwnerInvoiceScreen() {
               <Card tone="white" shadow style={styles.card}>
                 <SectionHeader title="Details" variant="h4" style={styles.inCard} />
                 <KeyValueRow size="sm" label="Property" value={props.name(inv.propertyId)} mono={false} />
+                <KeyValueRow size="sm" label="Period" value={perRange(inv.period, leases.byId[inv.leaseId])} mono={false} />
                 <KeyValueRow size="sm" label="Invoice date" value={fmtDate(inv.date)} mono={false} />
                 <KeyValueRow size="sm" label="Due by" value={fmtDate(inv.dueDate)} mono={false} />
                 {inv.reading ? <KeyValueRow size="sm" label="Meter" value={`${inv.reading.open}–${inv.reading.close} @ ₹${inv.reading.rate}${inv.reading.fixed ? ` + ₹${inv.reading.fixed}` : ''}`} /> : null}

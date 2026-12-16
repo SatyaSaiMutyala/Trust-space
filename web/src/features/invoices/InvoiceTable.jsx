@@ -7,9 +7,9 @@ import TableHead from '@mui/material/TableHead'
 import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
 import TableCell from './TableCell'
-import { prop, owner, isOwner, useStore } from '../../store/store'
+import { S, prop, owner, isOwner, useStore } from '../../store/store'
 import { openInv } from '../../store/actions'
-import { inr, fmtD, perLabel } from '../../domain/utils'
+import { inr, fmtD, perRange } from '../../domain/utils'
 import { invState } from '../../domain/lease'
 import { Empty, TableCard, ClickRow } from '../../components/ui/Layout'
 import { StatusChip } from '../../components/ui/Status'
@@ -33,7 +33,7 @@ export default function InvoiceTable({ invoices, list, compact }) {
             <TableCell sx={{ whiteSpace: 'nowrap' }}><span className="mono">{i.number}</span><div className="small muted">{fmtD(i.date)} · {i.voucher ? 'Rent payment · co-share' : i.source === 'Uploaded' ? 'Uploaded' : 'Generated'}</div>{staff ? <div className="small muted">{owner(i.ownerId)?.name || ''}{owner(i.ownerId)?.vendorCode ? <> · <span className="mono">{owner(i.ownerId).vendorCode}</span></> : null}</div> : null}</TableCell>
             {compact ? null : <TableCell sx={{ minWidth: 140 }}>{prop(i.propertyId)?.name || ''}<div className="code">{prop(i.propertyId)?.code || ''}</div></TableCell>}
             <TableCell>{i.type}</TableCell>
-            <TableCell sx={{ whiteSpace: 'nowrap' }}>{perLabel(i.period)}</TableCell>
+            <TableCell sx={{ whiteSpace: 'nowrap' }}>{perRange(i.period, S.leases.find(l => l.id === i.leaseId))}</TableCell>
             <TableCell className="num">{inr(i.base)}</TableCell>
             <TableCell className="num">{i.gst ? inr(i.gst) : i.rcm ? <span className="small muted">RCM</span> : '—'}</TableCell>
             <TableCell className="num">{i.tds ? inr(i.tds) : '—'}</TableCell>

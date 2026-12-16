@@ -128,8 +128,15 @@ export const inr = n => '₹' + Math.round(+n || 0).toLocaleString('en-IN');
 /** Today in IST as YYYY-MM-DD (the server's day). */
 export const todayISO = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "2026-10" → "Oct 26"; "2026-10-05" → "05 Oct 2026". */
-export const perLabel = p => (p ? `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(2, 4)}` : '');
+/** "2026-10" → "Oct 2026"; "2026-10-05" → "05 Oct 2026". */
+export const perLabel = p => (p ? `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}` : '');
+/** The days a month's invoice covers, "1 Oct – 31 Oct 2026"; with a lease, cut to its first and last day (as on the web). */
+export function perRange(p, L) {
+  if (!p) return '';
+  const y = +p.slice(0, 4), m = +p.slice(5, 7), last = new Date(y, m, 0).getDate();
+  const from = L?.start?.slice(0, 7) === p ? +L.start.slice(8, 10) : 1, to = L?.end?.slice(0, 7) === p ? +L.end.slice(8, 10) : last;
+  return `${from} ${MONTHS[m - 1]} – ${to} ${MONTHS[m - 1]} ${y}`;
+}
 export const fmtDate = d => (d ? `${d.slice(8, 10)} ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}` : '');
 /** Lease state the way the web shows it (Draft, Terminated, Notice period, Expired, Renewal due, Active). */
 export function leaseState(L, today = todayISO()) {

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import { S, prop, owner, partner, tenantOf, isOwner, remove, closeDrawer, openDrawer, useStore } from '../../store/store'
 import { newInvoice, depAdjOpen } from '../../store/actions'
-import { inr, fmtD, perLabel, TODAY } from '../../domain/utils'
+import { inr, fmtD, perLabel, perRange, TODAY } from '../../domain/utils'
 import { invState, maskAcct } from '../../domain/lease'
 import { useLeaseDeposit } from '../leases/useLeaseDeposit'
 import DrawerLayout from '../../components/app/DrawerLayout'
@@ -11,8 +11,8 @@ import { Btn, Panel, Cols } from '../../components/ui/Layout'
 import { StatusChip, Timeline, ConfirmButton } from '../../components/ui/Status'
 import { PhotoStrip } from '../../components/ui/Media'
 import { FormGrid, Cell, TextInput } from '../../components/form/Fields'
-import { invStep, dlInvoice, rejectInvoice, payInvoice, sendToLedgerTrace, syncFromLedgerTrace } from './actions'
-import { useLedgertraceConfigQuery } from '../../app/api'
+import { invStep, dlInvoice, rejectInvoice, payInvoice, sendToLedgerTrace, syncFromLedgerTrace, sendToAims, checkAims } from './actions'
+import { useLedgertraceConfigQuery, useAimsConfigQuery } from '../../app/api'
 
 /** The invoice as a printable document (prototype invDoc). */
 export function InvDoc({ i, P, O, L }) {
@@ -24,7 +24,7 @@ export function InvDoc({ i, P, O, L }) {
           <div style={{ fontSize: 11, letterSpacing: '.08em', textTransform: 'uppercase', color: '#666' }}>{i.voucher ? 'Rent payment voucher · co-share, not on the agreement' : i.gst ? 'Tax invoice' : 'Invoice'}{i.source === 'Uploaded' && !i.voucher ? ' · uploaded copy on file' : ''}</div>
           <h2>{O?.name || ''}</h2><div>{O?.address || ''}</div><div>PAN {O?.pan || '—'}{O?.gstin ? ' · GSTIN ' + O.gstin : ''}</div>
         </div>
-        <div style={{ textAlign: 'right' }}><div><b>No.</b> <span className="mono">{i.number}</span></div><div><b>Date</b> {fmtD(i.date)}</div><div><b>Due</b> {fmtD(i.dueDate)}</div><div><b>Period</b> {perLabel(i.period)}</div></div>
+        <div style={{ textAlign: 'right' }}><div><b>No.</b> <span className="mono">{i.number}</span></div><div><b>Date</b> {fmtD(i.date)}</div><div><b>Due</b> {fmtD(i.dueDate)}</div><div><b>Period</b> {perRange(i.period, L)}</div></div>
       </div>
       <div><b>Bill to</b><br />{P && P.managedBy === 'franchise'
         ? <>{tenantOf(P)}<br />{partner(P.partnerId)?.city || ''} · TrustLab franchise partner</>
@@ -138,23 +138,30 @@ export default function InvoiceViewDrawer({ d }) {
   const [syncing, setSyncing] = useState(false)
   const [choose, setChoose] = useState(null) // Ledger Trace documents to pick from when several match
   const ltCfg = useLedgertraceConfigQuery(undefined, { skip: isOwner() }).data?.data
+  const aimsCfg = useAimsConfigQuery(undefined, { skip: isOwner() }).data?.data
   const i = S.invoices.find(x => x.id === d.id)
   if (!i) return <DrawerLayout title="Invoice"><div className="empty">This invoice was removed.</div></DrawerLayout>
   const P = prop(i.propertyId), O = owner(i.ownerId), L = S.leases.find(l => l.id === i.leaseId); const st = invState(i); const o = isOwner()
   const acts = []
   // In Ledger Trace: approval and payment happen there; the status here follows it.
   const inLT = !!i.lt?.ref
+  // In AIMS (a service receipt there), which sends it on to Ledger Trace: the same, through AIMS
+  const inAims = !!i.aims?.srn, locked = inLT || inAims
+  const viaAims = !o && !!aimsCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.period >= aimsCfg.from // from this month on nothing goes straight to Ledger Trace
   // only once connected, and only rent from the go-live month on (earlier months were entered in Ledger Trace by hand) — or a send that failed
-  const canSendLT = !o && !inLT && !!ltCfg?.on && i.type === 'Rent' && !['Paid', 'Rejected'].includes(i.status) && (!!i.lt?.error || i.period >= ltCfg.from)
+  const canSendLT = !o && !locked && !viaAims && !!ltCfg?.on && i.type === 'Rent' && !['Paid', 'Rejected'].includes(i.status) && (!!i.lt?.error || i.period >= ltCfg.from)
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
-  if (!inLT && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
+  if (!locked && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={() => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })}>Edit</Btn>)
   // Sync: rent of a month handled in Ledger Trace by hand (before the go-live month), maintenance of any month (it is
   // never sent there — paid there by hand), or one synced before (to refresh it)
-  const canSyncLT = !o && !!ltCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.status !== 'Rejected' && (!!i.lt?.synced || (!inLT && (i.type === 'Maintenance' || i.period < ltCfg.from)))
+  const canSyncLT = !o && !inAims && !!ltCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.status !== 'Rejected' && (!!i.lt?.synced || (!inLT && !viaAims && (i.type === 'Maintenance' || i.period < ltCfg.from)))
   const sync = async ref => { setSyncing(true); try { const c = await syncFromLedgerTrace(i.id, ref); setChoose(c) } finally { setSyncing(false) } }
   if (canSyncLT) acts.push(<Btn primary={!i.lt?.synced} key="sync" sx={WRAP} disabled={syncing} onClick={() => sync()}>{syncing ? 'Syncing…' : i.lt?.synced ? 'Sync again' : 'Sync from Ledger Trace'}</Btn>)
   if (canSendLT && !canSyncLT) acts.push(<Btn primary key="lt" sx={WRAP} disabled={sending} onClick={async () => { setSending(true); try { await sendToLedgerTrace(i.id) } finally { setSending(false) } }}>{sending ? 'Sending…' : i.lt?.error ? 'Send again to Ledger Trace' : 'Send to Ledger Trace'}</Btn>)
-  if (!o && !inLT) {
+  const aimsRun = async fn => { setSending(true); try { await fn(i.id) } finally { setSending(false) } }
+  if (viaAims && !locked && !['Paid', 'Rejected'].includes(i.status)) acts.push(<Btn primary key="aims" sx={WRAP} disabled={sending} onClick={() => aimsRun(sendToAims)}>{sending ? 'Sending…' : i.aims?.error ? 'Send again to AIMS' : 'Send to AIMS'}</Btn>)
+  if (!o && inAims && aimsCfg?.on && i.status !== 'Paid') acts.push(<Btn primary key="aimsc" sx={WRAP} disabled={sending} onClick={() => aimsRun(checkAims)}>{sending ? 'Checking…' : 'Check status'}</Btn>)
+  if (!o && !locked) {
     if (i.status === 'Submitted') acts.push(<Btn primary key="v" sx={WRAP} onClick={() => invStep(i.id, 'Verified')}>Verify (Accounts Payable)</Btn>)
     if (i.status === 'Verified') acts.push(<Btn primary key="a" sx={WRAP} onClick={() => invStep(i.id, 'Approved')}>Approve for payment (CMD)</Btn>)
     if (['Submitted', 'Verified'].includes(i.status)) acts.push(<Btn danger key="r" onClick={() => setRej(true)}>Reject</Btn>)
@@ -162,12 +169,14 @@ export default function InvoiceViewDrawer({ d }) {
   return (
     <DrawerLayout
       title={`${i.voucher ? 'Rent payment' : i.type} · ${i.number}`}
-      sub={<>{P?.name || ''} · {perLabel(i.period)}{!o && O ? <> · {O.name}{O.vendorCode ? <> · Vendor code <span className="mono">{O.vendorCode}</span></> : ' · no vendor code'}</> : null} · <StatusChip label={st} /></>}
+      sub={<>{P?.name || ''} · {perRange(i.period, L)}{!o && O ? <> · {O.name}{O.vendorCode ? <> · Vendor code <span className="mono">{O.vendorCode}</span></> : ' · no vendor code'}</> : null} · <StatusChip label={st} /></>}
       footer={<>
         <Btn onClick={() => dlInvoice(i.id)}>{i.voucher ? 'Download voucher' : 'Download invoice'}</Btn>
         {acts}
-        {!inLT && (!o || i.status === 'Submitted') ? <ConfirmButton onConfirm={() => { closeDrawer(); remove('invoices', i.id) }} /> : null}
+        {!locked && (!o || i.status === 'Submitted') ? <ConfirmButton onConfirm={() => { closeDrawer(); remove('invoices', i.id) }} /> : null}
       </>}>
+      {inAims && !o ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In AIMS as {i.aims.srn}</b>{i.aims.ltRef ? ` · Ledger Trace ${i.aims.ltRef}` : ''}{i.aims.label ? ` · ${i.aims.label}` : ''}. {i.aims.note ? `${i.aims.note}. ` : ''}Approval and payment happen there; this invoice updates on its own.</Box>
+        : viaAims && i.aims?.error ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #F4B9B2', bgcolor: '#FDECEA', color: '#B42318', fontSize: 13.5 }}><b>Not sent to AIMS.</b> {i.aims.error} Then use “Send again to AIMS”.</Box> : null}
       {inLT && i.lt.synced ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>Synced with Ledger Trace {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''} · {fmtD(i.lt.syncedAt)}. Press “Sync again” for its latest state.</Box>
         : inLT ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In Ledger Trace as {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''}. Approval and payment happen there; this invoice updates on its own.</Box>
         : i.lt?.error ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #F4B9B2', bgcolor: '#FDECEA', color: '#B42318', fontSize: 13.5 }}><b>Not sent to Ledger Trace.</b> {i.lt.error} Use “Send again to Ledger Trace”.</Box> : null}
@@ -183,7 +192,7 @@ export default function InvoiceViewDrawer({ d }) {
           {(i.files || []).length ? <PhotoStrip files={i.files} /> : <span className="muted small">None</span>}
         </Panel>
       </Cols>
-      {!o && !inLT && i.status === 'Approved' ? <PayForm i={i} L={L} /> : null}
+      {!o && !locked && i.status === 'Approved' ? <PayForm i={i} L={L} /> : null}
       {rej && ['Submitted', 'Verified'].includes(i.status) ? <RejectForm id={i.id} onDone={() => setRej(false)} /> : null}
     </DrawerLayout>
   )

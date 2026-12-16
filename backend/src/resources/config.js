@@ -66,6 +66,7 @@ export const RESOURCES = [
     sort: { start: -1 },
     required: [['ref', 'Lease reference'], ['propertyId', 'Property'], ['start', 'Lease start date'], ['end', 'Lease end date'], ['rent', 'Monthly rent']],
     labels: { status: 'Agreement status' },
+    serverOnly: ['aims'], // the AIMS service of each owner's rent and maintenance: set only by PUT /api/aims/links
     enums: { status: ['Draft', 'Active'], gstMode: ['Forward', 'RCM', 'None'], payTiming: ['Advance', 'Arrears'] },
     numbers: ['rent', 'deposit', 'escPct', 'escAdd', 'escEvery', 'lockIn', 'lockInLessor', 'notice', 'noticeLessor', 'fitout', 'maint', 'advanceRent', 'advanceMonths', 'brokerage', 'stamp', 'dueDay'],
     refs: { propertyId: 'properties', ownerId: 'owners', maintTo: 'owners' }, // maintTo: the one payee of the whole maintenance (blank = split by owner shares)
@@ -86,8 +87,8 @@ export const RESOURCES = [
     sort: { date: -1 },
     required: [['number', 'Invoice number'], ['propertyId', 'Property'], ['leaseId', 'Lease'], ['type', 'Invoice type'], ['period', 'Billing month'], ['date', 'Invoice date'], ['base', 'Amount']],
     labels: { type: 'Invoice type', status: 'Invoice status' },
-    // the Ledger Trace link (sent, synced, its document): set only by services/ledgertrace.js
-    serverOnly: ['lt'],
+    // the Ledger Trace link (sent, synced, its document) and the AIMS one (its SRN): set only by services/ledgertrace.js and aims.js
+    serverOnly: ['lt', 'aims'],
     enums: { type: ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other'], status: ['Submitted', 'Verified', 'Approved', 'Paid', 'Rejected'], source: ['Generated', 'Uploaded'], paidBy: ['Deposit', 'Bank', ''] },
     numbers: ['base', 'gst', 'rcm', 'tds', 'total', 'net', 'paidAmount', 'tdsDeducted'],
     refs: { propertyId: 'properties', leaseId: 'leases', ownerId: 'owners' },

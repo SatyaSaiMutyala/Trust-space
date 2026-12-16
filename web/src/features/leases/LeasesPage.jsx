@@ -15,6 +15,10 @@ import { StatusChip } from '../../components/ui/Status'
 import { useServerList } from '../../components/list/useServerList'
 import { ListToolbar, ListFilter, Pager } from '../../components/list/ListControls'
 import { TableSkeleton, Refreshing } from '../../components/ui/Skeletons'
+import { useState } from 'react'
+import { canChange } from '../../store/access'
+import { useAimsConfigQuery } from '../../app/api'
+import AimsMapDialog from './AimsMapDialog'
 
 const TAX = { Forward: 'GST 18%', RCM: 'GST RCM', None: 'No GST' }
 
@@ -24,9 +28,13 @@ const NW = { whiteSpace: 'nowrap' }
 export default function LeasesPage() {
   useStore()
   const L = useServerList('leases', 'leases', { defaults: { limit: 10 } })
+  const staff = !isOwner() && !isFranchisee()
+  const aims = useAimsConfigQuery(undefined, { skip: !staff }).data?.data
+  const [mapOpen, setMapOpen] = useState(false)
   return (
     <>
-      <PageHead title="Leases & contracts" sub="Every agreement from term sheet to termination: rent, escalation, lock-in, deposit, tax treatment and signed copies." actions={<>{isOwner() || isFranchisee() ? null : <Btn onClick={() => importOpen('leases')}>Import from Excel</Btn>}<Btn primary onClick={() => newLease()}>New lease</Btn></>} />
+      <PageHead title="Leases & contracts" sub="Every agreement from term sheet to termination: rent, escalation, lock-in, deposit, tax treatment and signed copies." actions={<>{staff && aims?.on && canChange('leases') ? <Btn onClick={() => setMapOpen(true)}>Map AIMS services</Btn> : null}{staff ? <Btn onClick={() => importOpen('leases')}>Import from Excel</Btn> : null}<Btn primary onClick={() => newLease()}>New lease</Btn></>} />
+      {mapOpen ? <AimsMapDialog onClose={() => setMapOpen(false)} /> : null}
       <ListToolbar list={L} searchPlaceholder="Search lease reference or clauses" dateLabel="Start">
         <ListFilter list={L} name="status" label="Agreement" allLabel="Any status" options={[['Draft', 'Draft / term sheet'], ['Active', 'Signed & active']]} />
         <ListFilter list={L} name="gstMode" label="GST" allLabel="Any GST" options={[['Forward', 'GST 18%'], ['RCM', 'GST RCM'], ['None', 'No GST']]} />

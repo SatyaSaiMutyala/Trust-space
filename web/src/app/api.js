@@ -95,6 +95,13 @@ export const api = createApi({
     terminationClose: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination/close`, method: 'POST', body: {} }) }),
     terminationWithdraw: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination`, method: 'DELETE' }) }),
     ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
+    /* AIMS: rent & maintenance are booked there as service receipts, and the status comes back (backend routes/aims.js) */
+    aimsConfig: b.query({ query: () => '/aims/config' }),
+    aimsLinks: b.mutation({ query: () => ({ url: '/aims/links', method: 'GET' }) }), // a mutation: always the live list
+    aimsLinksSave: b.mutation({ query: body => ({ url: '/aims/links', method: 'PUT', body }) }),
+    aimsService: b.mutation({ query: body => ({ url: '/aims/service', method: 'POST', body }) }),
+    aimsSend: b.mutation({ query: id => ({ url: `/aims/send/${encodeURIComponent(id)}`, method: 'POST', body: {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
+    aimsRefresh: b.mutation({ query: id => ({ url: '/aims/refresh', method: 'POST', body: id ? { id } : {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     /* a property's Contracts tab: read live from Trust Legal (nothing is stored here) */
     legalContracts: b.mutation({ query: propertyId => ({ url: `/legal/contracts?propertyId=${encodeURIComponent(propertyId)}`, method: 'GET' }) }),
     legalContract: b.mutation({ query: id => ({ url: `/legal/contracts/${encodeURIComponent(id)}`, method: 'GET' }) }),
@@ -169,4 +176,4 @@ export const api = createApi({
   }),
 })
 
-export const { useListQuery, useLedgertraceConfigQuery } = api
+export const { useListQuery, useLedgertraceConfigQuery, useAimsConfigQuery } = api

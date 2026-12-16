@@ -15,7 +15,7 @@ import TableFooter from '@mui/material/TableFooter'
 import { S, UI, prop, owner, isOwner, scopeProps, emit, useStore } from '../../store/store'
 import { openInv, obPay } from '../../store/actions'
 import { callApi } from '../../app/store'
-import { inr, fmtD, perLabel, fy, by, TODAY } from '../../domain/utils'
+import { inr, fmtD, perLabel, perRange, fy, by, TODAY } from '../../domain/utils'
 import { invState, ledTypes, fyStart, allLeaseOwners } from '../../domain/lease'
 import { LED_TABS } from '../../domain/constants'
 import { offerDownload } from '../../services/files'
@@ -78,7 +78,7 @@ function ElecTable({ invs }) {
             const r = i.reading || {}; const u = r.close != null && r.open != null ? r.close - r.open : null
             return (
               <ClickRow key={i.id} onClick={() => openInv(i.id)}>
-                <TableCell sx={NW}>{perLabel(i.period)}</TableCell>
+                <TableCell sx={NW}>{perRange(i.period, S.leases.find(l => l.id === i.leaseId))}</TableCell>
                 <TableCell className="small">{prop(i.propertyId)?.code || ''}<div className="code">{prop(i.propertyId)?.meter || ''}</div></TableCell>
                 <TableCell className="num">{r.open != null ? (+r.open).toLocaleString('en-IN') : '—'}</TableCell>
                 <TableCell className="num">{r.close != null ? (+r.close).toLocaleString('en-IN') : '—'}</TableCell>

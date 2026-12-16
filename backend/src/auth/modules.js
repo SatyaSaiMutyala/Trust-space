@@ -56,6 +56,7 @@ export function moduleOf(req) {
   if (['auth', 'health', 'provisioning', 'assets'].includes(a)) return null
   if (a === 'users') return 'access'
   if (a === 'ledgertrace') return b === 'vendors' ? 'owners' : 'invoices' // the vendor mapping is part of the owners
+  if (a === 'aims') return ['links', 'service'].includes(b) ? 'leases' : 'invoices' // the service mapping is part of the leases
   if (a === 'trash') return 'trash'
   if (a === 'ledgers') return 'ledgers'
   if (a === 'legal') return 'leases' // a property's contracts from Trust Legal (Leases & contracts)

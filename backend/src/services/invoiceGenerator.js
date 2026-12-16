@@ -18,6 +18,7 @@ import { newId } from '../utils/ids.js'
 import { todayIST } from '../controllers/reportContext.js'
 import { env } from '../config/env.js'
 import { ledgerTraceOn, ledgerTraceFrom, sendToLedgerTrace, markNotSent } from './ledgertrace.js'
+import { viaAims, sendToAims, maintSplit, refreshFromAims, markNotSent as notSentToAims } from './aims.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
@@ -78,6 +79,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
     const on = new Set(leases.flatMap(L => [L.ownerId, ...(L.owners || []).map(o => o.ownerId), ...(L.maintTo ? [L.maintTo] : [])]))
     for (const id of ownerIds.filter(id => !on.has(id))) skipped.push({ leaseRef: '—', owner: ownerById[id]?.name || id, reason: 'No running lease this month' })
   }
+  let aimsDown = '' // the same for AIMS
   let ltDown = '' // set at the first failed send: the rest of the run is marked not sent instead of each waiting on Ledger Trace
   for (const L of leases) {
     const lease = { ...L, id: L._id }
@@ -94,8 +96,7 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
       if (rent && !row.ch) { skipped.push({ leaseRef: L.ref, type, reason: 'Rent-free month' }); continue }
       // maintenance paid to one payee (lease → "Maintenance paid to"): the whole month's maintenance to them alone — an
       // owner on the lease (their GST status), or anyone else in Owners (a payment voucher if a co-share, no GST)
-      const payee = !rent && L.maintTo ? row.split.find(x => x.ownerId === L.maintTo) : null
-      const split = rent || !L.maintTo ? row.split : [{ ownerId: L.maintTo, maint: row.maint, mode: payee ? payee.mode : 'None', role: payee ? payee.role : (['Co-share', 'Maintenance'].includes(ownerById[L.maintTo]?.party) ? 'coShare' : 'owner') }]
+      const split = rent ? row.split : maintSplit(L, row, ownerById)
       for (const s of split) {
         if (chosen && !chosen.has(s.ownerId)) continue // only the owners chosen
         const O = ownerById[s.ownerId]; const who = O?.name || s.ownerId
@@ -119,12 +120,15 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
         const doc = await models.invoices.create({ _id: newId(), ...full, createdAt: now, updatedAt: now })
         have.add(`${type}|${L._id}|${s.ownerId}`)
         // rent goes straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer); maintenance stays here
-        let lt = null
-        if (rent && ledgerTraceOn() && period >= ledgerTraceFrom()) {
+        let lt = null, aims = null
+        if (viaAims(doc)) { // from AIMS_FROM on, rent and maintenance are booked in AIMS (an SRN) and reach Ledger Trace from there
+          if (aimsDown) { await notSentToAims(doc._id, by, aimsDown); aims = { ok: false, message: aimsDown } }
+          else { aims = await sendToAims(doc._id, by); if (aims.down) aimsDown = `Not sent — AIMS failed earlier in this run (${aims.reason}). Use Send again.` }
+        } else if (rent && ledgerTraceOn() && period >= ledgerTraceFrom()) {
           if (ltDown) { await markNotSent(doc._id, by, ltDown); lt = { ok: false, message: ltDown } } // one failure is enough: no waiting on every invoice
           else { lt = await sendToLedgerTrace(doc._id, by); if (lt.failed) ltDown = `Not sent — Ledger Trace failed earlier in this run (${lt.message.replace(/^.*?: /, '')}). Use Send again.` }
         }
-        created.push({ id: doc._id, number: doc.number, type, date: doc.date, leaseRef: L.ref, owner: who, vendorCode: O.vendorCode || '', net: doc.net, ...(lt ? { ledgerTrace: lt.ok ? lt.ref : `not sent: ${lt.message}` } : {}) })
+        created.push({ id: doc._id, number: doc.number, type, date: doc.date, leaseRef: L.ref, owner: who, vendorCode: O.vendorCode || '', net: doc.net, ...(lt ? { ledgerTrace: lt.ok ? lt.ref : `not sent: ${lt.message}` } : {}), ...(aims ? { aims: aims.ok ? aims.srn : `not sent: ${aims.reason || aims.message}` } : {}) })
       }
     }
   }
@@ -180,7 +184,10 @@ export async function runIfDue(today = todayIST()) {
 /** Checks every hour whether a release is due: the advance leases on the 1st, the arrears leases on the 28th (or the first start after). */
 export function startInvoiceScheduler() {
   if (!env.invoices.autoGenerate || timer) return
-  const tick = () => runIfDue().catch(e => console.error('Rent invoice generation failed:', e.message))
+  const tick = async () => {
+    await runIfDue().catch(e => console.error('Rent invoice generation failed:', e.message))
+    await refreshFromAims().catch(e => console.error('AIMS status check failed:', e.message)) // Ledger Trace → AIMS SRN → here
+  }
   setTimeout(tick, 15 * 1000) // shortly after start-up (catch-up), then hourly
   timer = setInterval(tick, 60 * 60 * 1000)
   if (timer.unref) timer.unref()

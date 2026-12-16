@@ -8,6 +8,14 @@ export const dayCount = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Da
 export function perAdd(p, n) { const [y, m] = p.split('-').map(Number); const d = new Date(y, m - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') }
 export function perDiff(a, b) { const [y1, m1] = a.split('-').map(Number), [y2, m2] = b.split('-').map(Number); return (y2 - y1) * 12 + (m2 - m1) }
 export const perLabel = p => { if (!p) return '—'; const [y, m] = p.split('-'); return new Date(+y, +m - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }) }
+/** The days a month's invoice covers, "1 Nov – 30 Nov 2026"; with a lease, cut to its first and last day. */
+export function perRange(p, L) {
+  if (!p) return '—'
+  const ms = p + '-01', me = addDays(perAdd(p, 1) + '-01', -1)
+  const a = L?.start > ms && L.start <= me ? L.start : ms, b = L?.end < me && L.end >= ms ? L.end : me
+  const d = s => new Date(s + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  return `${d(a)} – ${d(b)} ${p.slice(0, 4)}`
+}
 export function fy(s) { const [y, m] = s.split('-').map(Number); const st = m >= 4 ? y : y - 1; return String(st).slice(2) + '-' + String(st + 1).slice(2) }
 export const fmtD = s => s ? new Date(s.slice(0, 10) + 'T00:00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 export const inr = n => '₹' + Math.round(+n || 0).toLocaleString('en-IN')
