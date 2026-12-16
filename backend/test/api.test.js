@@ -703,7 +703,7 @@ test('invoice amounts are computed by the server from the lease and owner, whate
   // owner loses their valid PAN → a NEW invoice gets 20%, but a status change on the existing one keeps its 10%
   const o2 = (await call('GET', '/owners/o2')).body.data
   r = await call('PATCH', '/owners/o2', { panStatus: 'Inoperative' }); assert.equal(r.status, 200, r.body.message)
-  r = await call('PUT', '/invoices/t-inv-903', { ...inv, number: 'TEST/26-27/903' })
+  r = await call('PUT', '/invoices/t-inv-903', { ...inv, number: 'TEST/26-27/903', period: '2027-02' })
   assert.deepEqual([r.body.data.tds, r.body.data.tdsRate, r.body.data.net], [46305, 20, 226895])
   r = await call('PUT', '/invoices/t-inv-901', { ...inv, status: 'Verified' })
   assert.equal(r.status, 200); assert.deepEqual([r.body.data.status, r.body.data.tds, r.body.data.net], ['Verified', 23153, 250047])
@@ -1418,8 +1418,8 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
     // locked like any invoice in Ledger Trace
     assert.equal((await call('PATCH', `/invoices/${inv.id}`, { base: 1 })).status, 409)
     // a second invoice can never take the same document; the month sync reports each
-    const other = await call('PUT', '/invoices/sync-other', { number: 'SR/25-26/099', propertyId: I.propertyId, leaseId: I.leaseId, ownerId: sr.id, type: 'Rent', period: '2025-06', date: '2025-06-01', base: 1000 })
-    assert.ok([200, 201].includes(other.status), JSON.stringify(other.body))
+    // (a double from before one invoice a month was enforced: it can no longer be raised through the API)
+    await (await import('../src/models/index.js')).models.invoices.create({ _id: 'sync-other', number: 'SR/25-26/099', propertyId: I.propertyId, leaseId: I.leaseId, ownerId: sr.id, type: 'Rent', period: '2025-06', date: '2025-06-01', base: 1000, gst: 0, tds: 0, total: 1000, net: 1000, status: 'Submitted' })
     docs = [doc('COS-2025-013', inv.net)]
     assert.match((await call('POST', '/ledgertrace/sync/sync-other')).body.message, /already linked to another invoice/)
     const month = await call('POST', '/ledgertrace/sync', { period: '2025-06' })
@@ -1680,4 +1680,24 @@ test('AIMS: rent and maintenance go there as service receipts, the status comes 
   } finally {
     Object.assign(env.aims, saved); Object.assign(env.ledgertrace, savedLt); aims.close(); lt.close()
   }
+})
+
+test('rent and maintenance are invoiced once for a lease, owner and month', async () => {
+  const gen = (await call('POST', '/invoices/generate', { period: '2028-11', leaseIds: ['l1'] })).body.data.created; assert.ok(gen.length)
+  assert.equal((await call('POST', '/invoices/generate', { period: '2028-11', leaseIds: ['l1'] })).body.data.created.length, 0)
+  const one = (await call('GET', `/invoices/${gen.find(c => c.type === 'Rent').id}`)).body.data
+  const copy = { number: 'DUP/1', propertyId: one.propertyId, leaseId: one.leaseId, ownerId: one.ownerId, type: 'Rent', period: one.period, date: one.date, base: one.base }
+  const no = await call('POST', '/invoices', copy); assert.equal(no.status, 409); assert.match(no.body.message, /already invoiced/)
+  assert.equal((await call('PUT', '/invoices/dup-x', copy)).status, 409)
+  const next = await call('POST', '/invoices', { ...copy, number: 'DUP/2', period: '2028-12' }); assert.equal(next.status, 201, next.body.message)
+  assert.equal((await call('PATCH', `/invoices/${next.body.data.id}`, { period: one.period })).status, 409, 'nor moved onto that month')
+  assert.equal((await call('PATCH', `/invoices/${one.id}`, { desc: 'edited' })).status, 200)
+  assert.equal((await call('POST', '/invoices', { ...copy, number: 'EL/1', type: 'Electricity' })).status, 201, 'other bills are not limited')
+  // rejected or deleted: it can be raised again, and the old one cannot come back beside it
+  assert.equal((await call('DELETE', `/invoices/${one.id}`)).status, 200)
+  const again = await call('POST', '/invoices', copy); assert.equal(again.status, 201, again.body.message)
+  assert.equal((await call('POST', `/trash/invoices/${one.id}/restore`)).status, 409)
+  assert.equal((await call('PATCH', `/invoices/${again.body.data.id}`, { status: 'Rejected' })).status, 200)
+  assert.equal((await call('POST', `/trash/invoices/${one.id}/restore`)).status, 200)
+  assert.equal((await call('PATCH', `/invoices/${again.body.data.id}`, { status: 'Submitted' })).status, 409)
 })

@@ -6,6 +6,7 @@
  *   DELETE /api/trash                          empty the Trash the user may see (admin only)
  * Scope is the same as the resource lists (an owner sees only their own trashed records, a franchise partner their workspace).
  */
+import { oneInvoiceAMonth } from './crud.js'
 import { models, toApi } from '../models/index.js'
 import { RESOURCES, byPath } from '../resources/config.js'
 import { scopeFilter, matches } from '../auth/scope.js'
@@ -58,6 +59,7 @@ export async function restore(req, res) {
   for (const [f, path] of Object.entries(cfg.refs || {})) { // a restored record still needs the records it links to
     if (rec[f] && !(await models[path].exists({ _id: rec[f] }))) throw new ApiError(409, `${named(cfg.singular, cfg.label(rec))} can’t be restored: the ${byPath[path].singular} it belongs to is in Trash or gone. Restore that first.`, { code: 'ref_missing' })
   }
+  if (cfg.path === 'invoices') await oneInvoiceAMonth(rec, rec._id, null) // raised again meanwhile: not two for one month
   await models[cfg.path].updateOne({ _id: rec._id }, { $unset: { deletedAt: 1, deletedBy: 1 } }).setOptions(withDeleted)
   const back = await models[cfg.path].findById(rec._id).lean()
   return ok(res, `${named(cfg.singular, cfg.label(rec))} restored.`, toApi(back))

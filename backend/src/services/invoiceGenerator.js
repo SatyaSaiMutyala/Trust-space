@@ -18,7 +18,7 @@ import { newId } from '../utils/ids.js'
 import { todayIST } from '../controllers/reportContext.js'
 import { env } from '../config/env.js'
 import { ledgerTraceOn, ledgerTraceFrom, sendToLedgerTrace, markNotSent } from './ledgertrace.js'
-import { viaAims, sendToAims, maintSplit, refreshFromAims, markNotSent as notSentToAims } from './aims.js'
+import { aimsOn, viaAims, sendToAims, maintSplit, refreshFromAims, markNotSent as notSentToAims } from './aims.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
@@ -119,12 +119,12 @@ export async function generateRentInvoices({ period, by = 'TruSpace', status, le
         const now = new Date().toISOString()
         const doc = await models.invoices.create({ _id: newId(), ...full, createdAt: now, updatedAt: now })
         have.add(`${type}|${L._id}|${s.ownerId}`)
-        // rent goes straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer); maintenance stays here
+        // only where AIMS is not connected: rent goes straight on to Ledger Trace for payment (once; a failure stays on the invoice for "Send again" — no retry timer); maintenance stays here
         let lt = null, aims = null
         if (viaAims(doc)) { // from AIMS_FROM on, rent and maintenance are booked in AIMS (an SRN) and reach Ledger Trace from there
           if (aimsDown) { await notSentToAims(doc._id, by, aimsDown); aims = { ok: false, message: aimsDown } }
           else { aims = await sendToAims(doc._id, by); if (aims.down) aimsDown = `Not sent — AIMS failed earlier in this run (${aims.reason}). Use Send again.` }
-        } else if (rent && ledgerTraceOn() && period >= ledgerTraceFrom()) {
+        } else if (rent && !aimsOn() && ledgerTraceOn() && period >= ledgerTraceFrom()) {
           if (ltDown) { await markNotSent(doc._id, by, ltDown); lt = { ok: false, message: ltDown } } // one failure is enough: no waiting on every invoice
           else { lt = await sendToLedgerTrace(doc._id, by); if (lt.failed) ltDown = `Not sent — Ledger Trace failed earlier in this run (${lt.message.replace(/^.*?: /, '')}). Use Send again.` }
         }

@@ -94,7 +94,6 @@ export const api = createApi({
     terminationApprove: b.mutation({ query: ({ id, step }) => ({ url: `/leases/${encodeURIComponent(id)}/termination/approve`, method: 'POST', body: { step } }) }),
     terminationClose: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination/close`, method: 'POST', body: {} }) }),
     terminationWithdraw: b.mutation({ query: id => ({ url: `/leases/${encodeURIComponent(id)}/termination`, method: 'DELETE' }) }),
-    ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
     /* AIMS: rent & maintenance are booked there as service receipts, and the status comes back (backend routes/aims.js) */
     aimsConfig: b.query({ query: () => '/aims/config' }),
     aimsLinks: b.mutation({ query: () => ({ url: '/aims/links', method: 'GET' }) }), // a mutation: always the live list
@@ -106,10 +105,8 @@ export const api = createApi({
     legalContracts: b.mutation({ query: propertyId => ({ url: `/legal/contracts?propertyId=${encodeURIComponent(propertyId)}`, method: 'GET' }) }),
     legalContract: b.mutation({ query: id => ({ url: `/legal/contracts/${encodeURIComponent(id)}`, method: 'GET' }) }),
     ledgertraceSync: b.mutation({ query: ({ id, ref }) => ({ url: `/ledgertrace/sync/${encodeURIComponent(id)}`, method: 'POST', body: ref ? { ref } : {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
-    ledgertraceSyncMonth: b.mutation({ query: body => ({ url: '/ledgertrace/sync', method: 'POST', body }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     ledgertraceVendors: b.mutation({ query: () => ({ url: '/ledgertrace/vendors', method: 'GET' }) }), // a mutation: always the live list
     ledgertraceVendorMap: b.mutation({ query: body => ({ url: '/ledgertrace/vendors', method: 'PUT', body }), invalidatesTags: [{ type: 'List', id: 'owners' }] }),
-    ledgertraceSend: b.mutation({ query: id => ({ url: `/ledgertrace/send/${encodeURIComponent(id)}`, method: 'POST', body: {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     invoicesGenerate: b.mutation({ query: (body = {}) => ({ url: '/invoices/generate', method: 'POST', body }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
 
     /* server-computed reports (shared/calc on the API) — refetched when the records they depend on are saved */
@@ -176,4 +173,4 @@ export const api = createApi({
   }),
 })
 
-export const { useListQuery, useLedgertraceConfigQuery, useAimsConfigQuery } = api
+export const { useListQuery, useAimsConfigQuery } = api

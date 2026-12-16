@@ -5,6 +5,7 @@
  * sense in the UI stay here.
  */
 import * as C from '@calc/lease.js'
+import { terminationStopPeriod } from '@calc/termination.js'
 import { S, ALL, inScope, prop, owner, isOwner, role } from '../store/store'
 import { PRI } from './constants'
 import { TODAY, daysTo, fmtD, by, fy, inr, nowISO } from './utils'
@@ -32,6 +33,28 @@ export const invState = i => C.invState(i, TODAY)
 export const rentCell = (L, p) => C.rentCell(L, p, calcCtx())
 export const scheduleCsv = L => C.scheduleCsv(L, calcCtx())
 export const statementCsv = (inv, ownerFn) => C.statementCsv(inv, { ...calcCtx(), ownerName: id => ownerFn(id)?.name })
+
+/* ---------- one rent and one maintenance invoice for a lease, owner and month ---------- */
+/** The invoice already raised (a rejected one does not count), or undefined. */
+export const invoiceFor = (L, type, period, ownerId, exceptId) => S.invoices.find(i => i.id !== exceptId && i.leaseId === L.id && i.type === type && i.period === period && i.status !== 'Rejected' && (i.ownerId || L.ownerId) === ownerId)
+/** What the generator raises for these months (as services/invoiceGenerator.js decides it), each with the invoice it already has. */
+export function billable(periods) {
+  const out = []
+  for (const L of S.leases) {
+    if (L.status === 'Draft' || L.exit?.stage >= 5) continue
+    const stop = terminationStopPeriod(L); const rows = schedule(L).rows
+    for (const period of periods) {
+      if (period < L.start.slice(0, 7) || period > L.end.slice(0, 7) || (stop && period >= stop) || (L.exit?.effective && L.exit.effective < period + '-01')) continue
+      const row = rows.find(r => r.p === period); if (!row) continue
+      const add = (type, ownerId) => { if (S.owners.some(o => o.id === ownerId)) out.push({ leaseId: L.id, ownerId, type, period, inv: invoiceFor(L, type, period, ownerId) }) }
+      if (row.ch) for (const s of row.split) if (s.rent - s.adj > 0) add('Rent', s.ownerId)
+      if (L.maintType === 'Fixed monthly' && +L.maint > 0) {
+        if (L.maintTo) { if (row.maint > 0) add('Maintenance', L.maintTo) } else for (const s of row.split) if (s.maint > 0) add('Maintenance', s.ownerId)
+      }
+    }
+  }
+  return out
+}
 
 /* ---------- store lookups ---------- */
 export function leaseOf(pid) { return S.leases.filter(l => l.propertyId === pid).sort(by('start', -1))[0] }

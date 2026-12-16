@@ -19,10 +19,6 @@ import { useServerList } from '../../components/list/useServerList'
 import { ListToolbar, ListFilter, Pager } from '../../components/list/ListControls'
 import ComboFilter from '../invoices/ComboFilter'
 import { BankChip } from './OwnerProfile'
-import { useState } from 'react'
-import VendorMapDialog from './VendorMapDialog'
-import { canChange } from '../../store/access'
-import { useLedgertraceConfigQuery } from '../../app/api'
 
 const KINDS = ['Individual', 'HUF', 'Company', 'LLP', 'Firm', 'Trust']
 const NONE = { bankVerified: '', bankPending: '' }
@@ -51,12 +47,9 @@ export default function OwnersPage() {
   const L = useServerList('owners', 'owners', { defaults: { limit: 10 } })
   const U = useServerList('owners-accounts', 'users', { defaults: { limit: 100 }, fixed: { role: 'owner' } })
   const staff = !isOwner() && !isFranchisee()
-  const lt = useLedgertraceConfigQuery(undefined, { skip: !staff }).data?.data
-  const [mapOpen, setMapOpen] = useState(false)
   return (
     <>
-      <PageHead title="Owners" sub="Landlords of TrustLab premises, their tax status and portal access." actions={<>{staff && lt?.on && canChange('owners') ? <Btn onClick={() => setMapOpen(true)}>Map Ledger Trace vendors</Btn> : null}{staff ? <Btn onClick={() => importOpen('owners')}>Import from Excel</Btn> : null}<Btn primary onClick={newOwner}>Add owner</Btn></>} />
-      {mapOpen ? <VendorMapDialog onClose={() => setMapOpen(false)} /> : null}
+      <PageHead title="Owners" sub="Landlords of TrustLab premises, their tax status and portal access." actions={<>{staff ? <Btn onClick={() => importOpen('owners')}>Import from Excel</Btn> : null}<Btn primary onClick={newOwner}>Add owner</Btn></>} />
       <SampleBanner />
       <ListToolbar list={L} searchPlaceholder="Search name, phone, email, PAN, GSTIN, city or bank">
         <ListFilter list={L} name="kind" label="Type" allLabel="All types" options={KINDS} width={150} />

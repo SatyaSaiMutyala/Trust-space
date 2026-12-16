@@ -188,7 +188,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   if (inv.aims?.srn) return { ok: false, message: `In AIMS as ${inv.aims.srn}: its status comes from there.` }
   if (!SYNC_TYPES.includes(inv.type)) return { ok: false, message: `Only rent and maintenance invoices are synced from Ledger Trace (this is ${inv.type}).` }
   const O = await models.owners.findById(inv.ownerId).lean()
-  if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code. Map them first (Owners → Map Ledger Trace vendors).` }
+  if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code.` }
   const want = ref || inv.lt?.ref || ''
   let docs
   try { docs = await ltLookup({ vendor: O.vendorCode, period: inv.period, ...(want ? { ref: want } : {}) }) } catch (e) { return { ok: false, message: e.message } }

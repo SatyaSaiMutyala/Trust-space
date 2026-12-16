@@ -40,6 +40,7 @@ export async function submitInvoice(fd, { gst, dup, id }) {
   const pid = fd.get('propertyId'); const L = leaseOf(pid); const type = fd.get('type'); const period = fd.get('period')
   const oid = isOwner() ? role().ownerId : (fd.get('ownerId') || L.ownerId)
   const d0 = S.invoices.find(i => i.id !== id && i.leaseId === L.id && i.type === type && i.period === period && i.status !== 'Rejected' && (i.ownerId || L.ownerId) === oid)
+  if (d0 && ['Rent', 'Maintenance'].includes(type) && !(old && old.type === type && old.period === period && (old.ownerId || L.ownerId) === oid && old.leaseId === L.id)) { toast(`${type} for ${perLabel(period)} is already invoiced (${d0.number}). It can’t be raised twice.`, 'warning'); return }
   if (d0 && type !== 'Other' && !dup.ok) { dup.ok = true; toast(`${type} for ${perLabel(period)} already exists (${d0.number}). Submit again to add another.`, 'warning'); return }
   const c = calc(L, type, fd.get('base'), period, gst, oid)
   const files = await uploadFiles(fd.getAll('files').filter(x => x.size))
@@ -63,12 +64,6 @@ export async function submitInvoice(fd, { gst, dup, id }) {
   openDrawer({ kind: 'invoiceView', id: saved.id })
 }
 
-/** Send (or send again) one rent invoice to Ledger Trace, where it is approved and paid. */
-export async function sendToLedgerTrace(id) {
-  try { const r = await callApi('ledgertraceSend', id); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
-  await refreshRecord('invoices', id) // the open drawer shows "In Ledger Trace" (or why not) at once
-}
-
 /** Send (or send again) one rent or maintenance invoice to AIMS, where it becomes a service receipt. */
 export async function sendToAims(id) {
   try { const r = await callApi('aimsSend', id); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
@@ -81,14 +76,8 @@ export async function checkAims(id) {
   await refreshRecord('invoices', id)
 }
 
-/** Sync one invoice from Ledger Trace (owner's vendor code + month). Returns the documents to choose from when
- *  several match, else null. ref = the one chosen. */
-export async function syncFromLedgerTrace(id, ref) {
-  let choose = null
-  try {
-    const r = await callApi('ledgertraceSync', { id, ref })
-    if (r.data?.choose) { choose = r.data.choose; toast(r.message, 'info') } else toast(r.message, 'success')
-  } catch (e) { toast(e.message, 'error') }
+/** An invoice linked to a Ledger Trace document before AIMS was connected: take that document's latest status. */
+export async function checkLedgerTrace(id, ref) {
+  try { const r = await callApi('ledgertraceSync', { id, ref }); toast(r.message, 'success') } catch (e) { toast(e.message, 'error') }
   await refreshRecord('invoices', id)
-  return choose
 }

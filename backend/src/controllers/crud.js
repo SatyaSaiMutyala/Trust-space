@@ -98,6 +98,17 @@ async function checkUnique(cfg, rec, id) {
   }
 }
 
+/** One rent and one maintenance invoice for a lease, owner and month (a rejected or deleted one does not count).
+ *  existing = the record being changed: saving it again with the same month, owner, lease and type is always fine. */
+export async function oneInvoiceAMonth(rec, id, existing) {
+  if (!['Rent', 'Maintenance'].includes(rec.type) || rec.status === 'Rejected' || !rec.leaseId || !rec.period) return
+  if (existing && existing.status !== 'Rejected' && ['leaseId', 'ownerId', 'type', 'period'].every(k => (existing[k] || '') === (rec[k] || ''))) return
+  const main = (await models.leases.findById(rec.leaseId, { ownerId: 1 }).lean())?.ownerId
+  const same = await models.invoices.find({ _id: { $ne: id }, leaseId: rec.leaseId, type: rec.type, period: rec.period, status: { $ne: 'Rejected' } }, { number: 1, ownerId: 1 }).lean()
+  const clash = same.find(i => (i.ownerId || main) === (rec.ownerId || main))
+  if (clash) throw new ApiError(409, `${rec.type} for this month is already invoiced (${clash.number}). It can’t be raised twice.`, { code: 'already_invoiced' })
+}
+
 const stamp = (rec, existing) => {
   const now = new Date().toISOString()
   return { ...rec, createdAt: existing?.createdAt || rec.createdAt || now, updatedAt: now }
@@ -181,6 +192,7 @@ export function crudController(cfg) {
       if (SERIAL[cfg.path]) { const f = SERIAL[cfg.path][0]; if (isBlank(body[f]) || await Model.exists({ [f]: body[f] }).setOptions({ withDeleted: true })) body[f] = await nextSerial() }
       await ownerClosedGuard(req.user, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
+      if (cfg.path === 'invoices') await oneInvoiceAMonth(body, id, null)
       const rec = stamp(await derive(cfg, body, null))
       await Model.create({ _id: id, ...rec })
       notify.afterSave(cfg.path, null, { id, ...rec }, req.user)
@@ -204,6 +216,7 @@ export function crudController(cfg) {
       termGuard(existing, body)
       if (existing) await ownerClosedGuard(req.user, existing)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
+      if (cfg.path === 'invoices') await oneInvoiceAMonth(body, id, existing)
       const rec = stamp(await derive(cfg, body, existing), existing)
       if (existing) {
         await Model.replaceOne({ _id: id }, rec)
@@ -232,6 +245,7 @@ export function crudController(cfg) {
       const merged = { ...current, ...body }
       if (!inScope({ _id: id, ...merged }, scope)) throw outOfScope()
       validate(cfg, body, { partial: true }); validate(cfg, merged); await checkRefs(cfg, body); await deepCheck(cfg, merged); await checkUnique(cfg, merged, id)
+      if (cfg.path === 'invoices') await oneInvoiceAMonth(merged, id, existing)
       const rec = stamp(await derive(cfg, merged, existing), existing)
       await Model.replaceOne({ _id: id }, rec)
       notify.afterSave(cfg.path, toApi(existing), { id, ...rec }, req.user)

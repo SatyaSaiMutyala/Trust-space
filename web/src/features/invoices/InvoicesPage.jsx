@@ -19,7 +19,7 @@ import { meIsCoShare } from '../../domain/lease'
 import ComboFilter from './ComboFilter'
 import { exportCsv } from './actions'
 import { useState } from 'react'
-import { useLedgertraceConfigQuery, useAimsConfigQuery } from '../../app/api'
+import { useAimsConfigQuery } from '../../app/api'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { canChange } from '../../store/access'
@@ -36,7 +36,6 @@ export default function InvoicesPage() {
   useStore()
   const L = useServerList('invoices', 'invoices', { defaults: { limit: 10 } })
   const o = isOwner()
-  const ltOn = !!useLedgertraceConfigQuery(undefined, { skip: o }).data?.data?.on
   const staff = !o && !isFranchisee()
   const aimsOn = !!useAimsConfigQuery(undefined, { skip: !staff }).data?.data?.on
   const [checking, setChecking] = useState(false)
@@ -51,7 +50,7 @@ export default function InvoicesPage() {
         sub={o ? (meIsCoShare() ? 'Your share of the rent is generated as a payment each month, with TDS on your PAN. Track approval and payment here.' : 'Raise rent, electricity and maintenance invoices to TrustLab, or upload your own. Track verification and payment here.') : 'Owner invoices move from Submitted → Verified by Accounts Payable → Approved by CMD → Paid. TDS and RCM are calculated from each lease.'}
         actions={<>
           <Btn onClick={exportCsv}>Download statement (CSV)</Btn>
-          {o ? (meIsCoShare() ? null : <><Btn onClick={() => newInvoice({ mode: 'upload' })}>Upload invoice</Btn><Btn primary onClick={() => newInvoice()}>Generate invoice</Btn></>) : <>{aimsOn && canChange('invoices') ? <Btn disabled={checking} onClick={checkAims} title="Invoices in AIMS are checked every hour on their own. Press to check now.">{checking ? 'Checking…' : 'Check AIMS status'}</Btn> : null}{ltOn ? <Btn onClick={() => openDrawer({ kind: 'ltSync' })} title="Months handled in Ledger Trace by hand: take each invoice's status, payment and UTR from there, by the owner's vendor code.">Sync from Ledger Trace</Btn> : null}<Btn onClick={() => openDrawer({ kind: 'rentGenerate' })} title="Rent and maintenance are generated on their own: on the 1st for leases paid in advance, on the 28th for leases paid in arrears. Use this for a missed month, several months, or chosen owners.">Generate rent & maintenance</Btn><Btn primary onClick={() => newInvoice()}>Record owner invoice</Btn></>}
+          {o ? (meIsCoShare() ? null : <><Btn onClick={() => newInvoice({ mode: 'upload' })}>Upload invoice</Btn><Btn primary onClick={() => newInvoice()}>Generate invoice</Btn></>) : <>{aimsOn && canChange('invoices') ? <Btn disabled={checking} onClick={checkAims} title="Invoices in AIMS are checked every hour on their own. Press to check now.">{checking ? 'Checking…' : 'Check AIMS status'}</Btn> : null}<Btn onClick={() => openDrawer({ kind: 'rentGenerate' })} title="Rent and maintenance are generated on their own: on the 1st for leases paid in advance, on the 28th for leases paid in arrears. Use this for a missed month, several months, or chosen owners.">Generate rent & maintenance</Btn><Btn primary onClick={() => newInvoice()}>Record owner invoice</Btn></>}
         </>}
       />
       <SampleBanner />

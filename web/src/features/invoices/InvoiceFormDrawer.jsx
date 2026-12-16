@@ -2,12 +2,13 @@
 import { useRef, useState } from 'react'
 import { S, ALL, isOwner, role, prop, owner, scopeProps, closeDrawer, useStore } from '../../store/store'
 import { inr, fy, perLabel, TODAY, CUR, pctLabel } from '../../domain/utils'
-import { leaseOf, schedRow, rentFor, calc, leaseOwners, isMulti, ownerShare, TDS_BASE, TDS_NOPAN } from '../../domain/lease'
+import { leaseOf, schedRow, rentFor, calc, leaseOwners, isMulti, ownerShare, invoiceFor, TDS_BASE, TDS_NOPAN } from '../../domain/lease'
 import { INV_TYPES } from '../../domain/constants'
 import DrawerLayout from '../../components/app/DrawerLayout'
 import { Btn, Banner } from '../../components/ui/Layout'
 import { FormGrid, Cell, SectionTitle, FieldBox, TextInput, SelectInput, CheckField } from '../../components/form/Fields'
 import { submitInvoice } from './actions'
+import { openInv } from '../../store/actions'
 
 /** Live amount / GST / TDS / net breakdown (prototype calcBox). */
 export function CalcBox({ c, L }) {
@@ -47,6 +48,9 @@ export default function InvoiceFormDrawer({ d }) {
   const c0 = calc(L, type, base, period, p.gst, oid)
   const R = d.reading || {}
   const sr = schedRow(L, period)
+  // rent and maintenance are raised once for a month (editing an invoice without moving it is fine)
+  const moved = !d.id || type !== d.type || period !== d.period || oid !== d.owner || pid !== d.prop
+  const raised = L && moved && ['Rent', 'Maintenance'].includes(type) ? invoiceFor(L, type, period, oid, d.id) : null
 
   const [live, setLive] = useState(null) // {gen, c, units}
   const c = live && live.gen === p.gen ? live.c : c0
@@ -63,7 +67,7 @@ export default function InvoiceFormDrawer({ d }) {
   }
   const onChange = e => {
     const id = e.target.id; const f = formRef.current
-    if (['iv-prop', 'iv-type', 'iv-mode', 'iv-own'].includes(id) || (id === 'iv-per' && new FormData(f).get('type') === 'Rent')) {
+    if (['iv-prop', 'iv-type', 'iv-mode', 'iv-own'].includes(id) || (id === 'iv-per' && ['Rent', 'Maintenance'].includes(new FormData(f).get('type')))) {
       const fd = new FormData(f)
       setP(o => ({ prop: fd.get('propertyId'), lease: o.lease, type: fd.get('type'), period: fd.get('period'), mode: fd.get('mode'), owner: id === 'iv-prop' ? undefined : (fd.get('ownerId') || o.owner), base: undefined, gst: undefined, number: ['iv-prop', 'iv-own'].includes(id) ? undefined : (fd.get('number') || undefined), gen: o.gen + 1 }))
       setLive(null); dup.current = { ok: false }
@@ -80,9 +84,10 @@ export default function InvoiceFormDrawer({ d }) {
     <DrawerLayout
       title={d.id ? `Edit ${O?.party === 'Co-share' ? 'rent payment' : 'invoice'} ${d.number}` : o ? (mode === 'upload' ? 'Upload invoice' : 'Generate invoice') : O?.party === 'Co-share' ? 'Record co-share rent payment' : 'Record owner invoice'}
       sub={d.id ? 'Amounts, GST and TDS are recalculated from the lease when you save. The workflow status is kept.' : o ? 'Addressed to TrustLab Diagnostics Private Limited. TDS and GST follow your lease.' : 'Enter an invoice received from the owner, or raise one on their behalf.'}
-      footer={props.length ? <><Btn onClick={closeDrawer}>Cancel</Btn><Btn primary type="submit" form="f-inv" disabled={busy}>{d.id ? 'Save changes' : 'Submit invoice'}</Btn></> : null}>
+      footer={props.length ? <><Btn onClick={closeDrawer}>Cancel</Btn><Btn primary type="submit" form="f-inv" disabled={busy || !!raised}>{d.id ? 'Save changes' : 'Submit invoice'}</Btn></> : null}>
       {props.length ? (
         <form id="f-inv" ref={formRef} key={p.gen} onSubmit={onSubmit} onInput={onInput} onChange={onChange} noValidate={false}>
+          {raised ? <Banner sx={{ mb: 2 }}><span><b>{type} for {perLabel(period)} is already invoiced ({raised.number}).</b> It can’t be raised twice. Choose another month, or open that invoice.</span> <Btn sm onClick={() => openInv(raised.id)}>Open invoice</Btn></Banner> : null}
           <FormGrid>
             <SelectInput id="iv-mode" name="mode" label="How" defaultValue={mode} options={[['generate', 'Generate in TruSpace'], ['upload', 'Upload my own invoice']]} />
             <SelectInput id="iv-prop" name="propertyId" label="Property" defaultValue={pid} options={props.map(x => [x.id, `${x.name} (${x.code})`])} />

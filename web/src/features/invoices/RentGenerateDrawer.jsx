@@ -10,7 +10,7 @@ import { S, prop, closeDrawer, toast } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { TODAY, perAdd, perLabel, perRange, fy, inr, fmtD } from '../../domain/utils'
-import { leasesOfOwner, leaseState, ownerShare } from '../../domain/lease'
+import { leasesOfOwner, leaseState, ownerShare, billable } from '../../domain/lease'
 import DrawerLayout from '../../components/app/DrawerLayout'
 import { Btn, Panel } from '../../components/ui/Layout'
 import { useAimsConfigQuery } from '../../app/api'
@@ -21,12 +21,12 @@ const thisMonth = TODAY.slice(0, 7)
 const maintOf = (L, oid) => !(L.maintType === 'Fixed monthly' && +L.maint > 0) ? 0 : L.maintTo ? (L.maintTo === oid ? +L.maint : 0) : Math.round(+L.maint * ownerShare(L, oid, 'maint', thisMonth))
 const fyStart = p => { const y = +p.slice(0, 4), m = +p.slice(5, 7); return `${m >= 4 ? y : y - 1}-04` }
 
-const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRadius: 99, cursor: 'pointer', border: '1.5px solid', borderColor: on ? 'var(--accent, #1d7a3e)' : 'var(--line)', bgcolor: on ? 'color-mix(in srgb, var(--accent, #1d7a3e) 12%, var(--surface))' : 'var(--surface)', fontWeight: on ? 600 : 400, color: 'inherit' })
+const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRadius: 99, cursor: 'pointer', border: '1.5px solid', borderColor: on ? 'var(--accent, #1d7a3e)' : 'var(--line)', bgcolor: on ? 'color-mix(in srgb, var(--accent, #1d7a3e) 12%, var(--surface))' : 'var(--surface)', fontWeight: on ? 600 : 400, color: 'inherit', '&:disabled': { opacity: 0.55, cursor: 'not-allowed' } })
 
 export default function RentGenerateDrawer() {
   // months: the last 12 and next month, newest first; anything earlier can be added with the month picker
   const offered = useMemo(() => Array.from({ length: 13 }, (_, i) => perAdd(thisMonth, 1 - i)), [])
-  const [months, setMonths] = useState([thisMonth])
+  const [picks, setMonths] = useState([thisMonth])
   const [types, setTypes] = useState(['Rent', 'Maintenance'])
   const [extra, setExtra] = useState('')
   const [dates, setDates] = useState({}) // month → one invoice date for every lease; blank = each lease's release day
@@ -37,6 +37,14 @@ export default function RentGenerateDrawer() {
   const [result, setResult] = useState(null)
   const aims = useAimsConfigQuery().data?.data
 
+  // what there is to raise in each month, and what is raised already: a month with nothing left cannot be chosen again
+  const all = useMemo(() => billable([...new Set([...offered, ...picks])]), [offered, picks])
+  const ofMonth = p => all.filter(r => r.period === p && types.includes(r.type))
+  const monthDone = p => { const r = ofMonth(p); return r.length > 0 && r.every(x => x.inv) }
+  const months = picks.filter(p => !monthDone(p))
+  const inMonths = months.flatMap(ofMonth)
+  const ownerDone = id => { const r = inMonths.filter(x => x.ownerId === id); return r.length > 0 && r.every(x => x.inv) }
+
   // owners with a lease that is not a draft (co-owners and co-shares included); maintenance only → only owners with a
   // share of fixed monthly maintenance on such a lease (the only maintenance that is generated)
   const maintOnly = types.length === 1 && types[0] === 'Maintenance'
@@ -45,7 +53,7 @@ export default function RentGenerateDrawer() {
       .filter(L => L.status !== 'Draft' && (maintOf(L, o.id) > 0 || (!maintOnly && mine.includes(L))))
     return { id: o.id, name: o.name, vendor: o.vendorCode || '', party: o.party, pan: o.pan || '', places: ls.map(L => `${prop(L.propertyId)?.name || L.propertyId} (${leaseState(L)})${maintOnly ? ` · maintenance ${inr(maintOf(L, o.id))}/month${maintOf(L, o.id) < +L.maint ? ` (their share of ${inr(+L.maint)})` : ''}` : ''}`).join(', '), n: ls.length }
   }).filter(o => o.n).sort((a, b) => a.name.localeCompare(b.name)), [maintOnly])
-  const picked = chosen.filter(id => owners.some(o => o.id === id)) // owners hidden by the filter are not sent
+  const picked = chosen.filter(id => owners.some(o => o.id === id) && !ownerDone(id)) // owners hidden by the filter, or invoiced already, are not sent
   const shown = owners.filter(o => !q || `${o.name} ${o.vendor} ${o.pan} ${o.places}`.toLowerCase().includes(q.toLowerCase()))
   const dateOf = p => dates[p] || ''
 
@@ -55,7 +63,9 @@ export default function RentGenerateDrawer() {
     'Last 3 months': [0, 1, 2].map(i => perAdd(thisMonth, -i)),
     'This financial year': Array.from({ length: 12 }, (_, i) => perAdd(fyStart(thisMonth), i)).filter(p => p <= thisMonth),
   }
-  const ready = months.length > 0 && types.length > 0 && (everyone || picked.length > 0)
+  const mine = inMonths.filter(r => everyone || picked.includes(r.ownerId))
+  const left = mine.filter(r => !r.inv).length, raised = mine.length - left
+  const ready = !result?.created?.length && (!mine.length || left > 0) && months.length > 0 && types.length > 0 && (everyone || picked.length > 0)
 
   const run = async () => {
     setBusy(true); setResult(null)
@@ -88,22 +98,23 @@ export default function RentGenerateDrawer() {
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {['Rent', 'Maintenance'].map(t => <Box key={t} component="button" type="button" aria-pressed={types.includes(t)} sx={chip(types.includes(t))} onClick={() => toggle(types, setTypes, t)}>{t}</Box>)}
         </Box>
-        <p className="small muted" style={{ margin: '10px 0 0' }}>Maintenance is raised only for leases with “Fixed monthly” maintenance, for each owner’s share; TDS only where the lease ticks TDS on maintenance.{aims?.on ? ` From ${perLabel(aims.from)}, rent and maintenance go to AIMS as service receipts, and their status comes back here.` : ' It is not sent to Ledger Trace — when it is paid there, use Sync from Ledger Trace → Maintenance to bring the payment here.'}</p>
+        <p className="small muted" style={{ margin: '10px 0 0' }}>Maintenance is raised only for leases with “Fixed monthly” maintenance, for each owner’s share; TDS only where the lease ticks TDS on maintenance.{aims?.on ? ` From ${perLabel(aims.from)}, rent and maintenance go to AIMS as service receipts, and their status comes back here.` : ''}</p>
       </Panel>
 
       <Panel title={<h3>2. Months</h3>} sub={months.length ? [...months].sort().map(perLabel).join(', ') : 'Choose at least one month'}>
+        {raised ? <p className="small muted" style={{ margin: '0 0 10px' }}>{left ? `${left} still to raise. ${raised} already raised and will not be raised again.` : 'All raised already.'}</p> : null}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 1.5 }}>
           {Object.entries(quick).map(([label, list]) => <Box key={label} component="button" type="button" sx={chip(false)} onClick={() => setMonths(list)}>{label}</Box>)}
           <Box component="button" type="button" sx={chip(false)} onClick={() => setMonths([])}>Clear</Box>
         </Box>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-          {offered.map(p => <Box key={p} component="button" type="button" aria-pressed={months.includes(p)} sx={chip(months.includes(p))} onClick={() => toggle(months, setMonths, p)}>{perLabel(p)}{p > thisMonth ? ' (next)' : ''}</Box>)}
-          {months.filter(p => !offered.includes(p)).map(p => <Box key={p} component="button" type="button" aria-pressed sx={chip(true)} onClick={() => toggle(months, setMonths, p)}>{perLabel(p)} ✕</Box>)}
+          {offered.map(p => <Box key={p} component="button" type="button" aria-pressed={months.includes(p)} sx={chip(months.includes(p))} disabled={monthDone(p)} title={monthDone(p) ? 'Already invoiced' : undefined} onClick={() => toggle(months, setMonths, p)}>{perLabel(p)}{monthDone(p) ? ' ✓ invoiced' : p > thisMonth ? ' (next)' : ''}</Box>)}
+          {picks.filter(p => !offered.includes(p)).map(p => <Box key={p} component="button" type="button" aria-pressed={!monthDone(p)} sx={chip(!monthDone(p))} onClick={() => toggle(picks, setMonths, p)}>{perLabel(p)}{monthDone(p) ? ' ✓ invoiced' : ''} ✕</Box>)}
         </Box>
         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 1.5, flexWrap: 'wrap' }}>
           <span className="small muted">Any other month:</span>
           <input type="month" value={extra} onChange={e => setExtra(e.target.value)} style={{ font: 'inherit', padding: '5px 8px', border: '1px solid var(--line)', borderRadius: 7 }} aria-label="Any other month" />
-          <Btn sm disabled={!extra || months.includes(extra)} onClick={() => { setMonths([...months, extra]); setExtra('') }}>Add</Btn>
+          <Btn sm disabled={!extra || picks.includes(extra)} onClick={() => { setMonths([...months, extra]); setExtra('') }}>Add</Btn>
           <span className="small muted">FY {fy(thisMonth + '-01')} runs from {perLabel(fyStart(thisMonth))}.</span>
         </Box>
       </Panel>
@@ -130,14 +141,14 @@ export default function RentGenerateDrawer() {
           <>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mb: 1, flexWrap: 'wrap' }}>
               <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search owner, vendor code, PAN or property" aria-label="Search owners" style={{ flex: 1, minWidth: 200, font: 'inherit', padding: '7px 10px', border: '1px solid var(--line)', borderRadius: 7 }} />
-              <Btn sm onClick={() => setChosen([...new Set([...chosen, ...shown.map(o => o.id)])])}>Select shown</Btn>
+              <Btn sm onClick={() => setChosen([...new Set([...chosen, ...shown.filter(o => !ownerDone(o.id)).map(o => o.id)])])}>Select shown</Btn>
               <Btn sm onClick={() => setChosen([])} disabled={!picked.length}>Clear</Btn>
             </Box>
             <Box sx={{ border: '1px solid var(--line)', borderRadius: '10px', maxHeight: 320, overflowY: 'auto' }}>
               {shown.map((o, i) => (
                 <Box component="label" key={o.id} sx={{ display: 'flex', gap: 1.25, alignItems: 'flex-start', px: 1.5, py: 1, borderTop: i ? '1px solid var(--line)' : 0, cursor: 'pointer', '&:hover': { bgcolor: 'color-mix(in srgb, var(--line) 30%, transparent)' } }}>
-                  <input type="checkbox" checked={chosen.includes(o.id)} onChange={() => toggle(chosen, setChosen, o.id)} style={{ marginTop: 3, width: 16, height: 16 }} />
-                  <span style={{ flex: 1, minWidth: 0 }}><b>{o.name}</b> <span className="muted small mono">{o.vendor || 'No vendor code'}</span>{o.party === 'Co-share' ? <span className="small muted"> · co-share</span> : null}<br /><span className="small muted">{o.places}</span></span>
+                  <input type="checkbox" checked={picked.includes(o.id)} disabled={ownerDone(o.id)} onChange={() => toggle(chosen, setChosen, o.id)} style={{ marginTop: 3, width: 16, height: 16 }} />
+                  <span style={{ flex: 1, minWidth: 0 }}><b>{o.name}</b> <span className="muted small mono">{o.vendor || 'No vendor code'}</span>{o.party === 'Co-share' ? <span className="small muted"> · co-share</span> : null}{ownerDone(o.id) ? <span className="small" style={{ color: 'var(--accent, #1d7a3e)', fontWeight: 600 }}> · ✓ already invoiced</span> : null}<br /><span className="small muted">{o.places}</span></span>
                 </Box>
               ))}
               {!shown.length ? <p className="small muted" style={{ margin: 12 }}>{q ? `No owner matches “${q}”.` : maintOnly ? 'No owner has fixed monthly maintenance. Set it on the lease (Maintenance → Fixed monthly, with the amount).' : 'No owners with a running lease.'}</p> : null}
@@ -150,8 +161,8 @@ export default function RentGenerateDrawer() {
         <Panel title={<h3>Result</h3>} sub={result.message} sx={{ mt: 2 }}>
           {created.length ? (
             <table className="tbl" style={{ width: '100%' }}>
-              <thead><tr><th>Period</th><th>Type</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.ledgerTrace) ? <th>Ledger Trace</th> : null}{created.some(c => c.aims) ? <th>AIMS</th> : null}</tr></thead>
-              <tbody>{created.map(c => <tr key={c.id}><td style={{ whiteSpace: 'nowrap' }}>{perRange(c.period || result.period)}</td><td>{c.type || 'Rent'}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.ledgerTrace) ? <td className="small">{c.ledgerTrace || '—'}</td> : null}{created.some(x => x.aims) ? <td className="small">{c.aims || '—'}</td> : null}</tr>)}</tbody>
+              <thead><tr><th>Period</th><th>Type</th><th>Invoice</th><th>Date</th><th>Lease</th><th>Owner</th><th>Vendor code</th><th style={{ textAlign: 'right' }}>Net</th>{created.some(c => c.aims) ? <th>AIMS</th> : null}</tr></thead>
+              <tbody>{created.map(c => <tr key={c.id}><td style={{ whiteSpace: 'nowrap' }}>{perRange(c.period || result.period)}</td><td>{c.type || 'Rent'}</td><td className="mono">{c.number}</td><td style={{ whiteSpace: 'nowrap' }}>{fmtD(c.date)}</td><td>{c.leaseRef}</td><td>{c.owner}</td><td className="mono small">{c.vendorCode || '—'}</td><td style={{ textAlign: 'right' }}>{inr(c.net)}</td>{created.some(x => x.aims) ? <td className="small">{c.aims || '—'}</td> : null}</tr>)}</tbody>
             </table>
           ) : <p className="small muted" style={{ margin: 0 }}>No new invoices.</p>}
           {skipped.length ? (

@@ -68,7 +68,7 @@ export default function MaintPayeeField({ L }) {
       if (!S.owners.some(o => o.id === saved.id)) return // refused by the API (toast shown)
       if (code) {
         try { const r = await callApi('ledgertraceVendorMap', { map: { [saved.id]: code } }); toast(r.message, 'success'); await refreshRecord('owners', saved.id) }
-        catch (e) { toast(`${v.name} was added, but the vendor code was not set: ${e.message} Set it in Owners → Map Ledger Trace vendors.`, 'warning') }
+        catch (e) { toast(`${v.name} was added, but the vendor code was not set: ${e.message}`, 'warning') }
       }
       setValue(saved.id); setPick(k => k + 1); setF(BLANK); setOpen(false)
     } finally { setBusy(false) }
