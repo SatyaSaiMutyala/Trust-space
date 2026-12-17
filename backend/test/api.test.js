@@ -1403,10 +1403,9 @@ test('Sync from Ledger Trace: an old month raised here takes the paid document t
     docs = [doc('GFP-2025-003', 1892, { category: 'PAYMENT TOWARDS WATER BILL' }), doc('INS-2025-004', inv.net, { category: 'RENT', status: 'Submitted', stage: 1, stageLabel: 'Registered', paidAmount: 0, paidOn: '', utr: '', payments: [] })]
     assert.equal((await call('POST', `/ledgertrace/sync/${inv.id}`)).body.data.ref, 'INS-2025-004')
     await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $set: { status: 'Submitted' } }) // paid by the voucher synced above
-    // admin takes it back for correction: only once the document is deleted there
-    assert.match((await call('POST', `/aims/reopen/${inv.id}`)).body.message, /INS-2025-004 is still in Ledger Trace/)
-    docs = []
-    assert.equal((await call('POST', `/aims/reopen/${inv.id}`)).status, 200)
+    // admin takes it back for correction: only linked by a sync, so it is let go even while the document stands (with a warning)
+    const rel = await call('POST', `/aims/reopen/${inv.id}`)
+    assert.equal(rel.status, 200); assert.match(rel.body.message, /INS-2025-004 is still in Ledger Trace and is no longer linked here/)
     const free = (await call('GET', `/invoices/${inv.id}`)).body.data; assert.deepEqual([free.lt, free.status], [undefined, 'Submitted'])
     await (await import('../src/models/index.js')).models.invoices.updateOne({ _id: inv.id }, { $unset: { lt: 1 }, $set: { status: 'Approved' } })
     // two paid: the one with our net

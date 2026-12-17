@@ -133,7 +133,7 @@ export default function InvoiceViewDrawer({ d }) {
   if (!locked && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={edit}>Edit</Btn>)
   const aimsRun = async fn => { setSending(true); try { await fn(i.id) } finally { setSending(false) } }
   // Admin: its document was deleted in AIMS / Ledger Trace — unlock it (both are asked first), correct it, send it again
-  if (locked && APP.user?.role === 'admin' && i.status !== 'Paid') acts.push(<ConfirmButton key="reopen" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Checking…' : 'Edit & send again'} confirmLabel="Deleted in AIMS and Ledger Trace? Click again" onConfirm={async () => { setSending(true); try { if (await reopenInvoice(i.id)) edit() } finally { setSending(false) } }} />)
+  if (locked && APP.user?.role === 'admin' && i.status !== 'Paid') acts.push(<ConfirmButton key="reopen" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Checking…' : 'Edit & send again'} confirmLabel={inAims ? 'Deleted in AIMS and Ledger Trace? Click again' : `Unlink from ${i.lt?.ref || 'Ledger Trace'} and edit? Click again`} onConfirm={async () => { setSending(true); try { if (await reopenInvoice(i.id)) edit() } finally { setSending(false) } }} />)
   const again = i.aims?.error || i.aims?.reopenedAt
   if (viaAims && !locked && !['Paid', 'Rejected'].includes(i.status)) acts.push(<Btn primary key="aims" sx={WRAP} disabled={sending} onClick={() => aimsRun(sendToAims)}>{sending ? 'Sending…' : again ? 'Send again to AIMS' : 'Send to AIMS'}</Btn>)
   // an earlier month is never sent on its own (it may be in Ledger Trace by hand already): by hand only, and confirmed

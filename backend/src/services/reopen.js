@@ -27,9 +27,11 @@ export async function reopenInvoice(id, by) {
   let unsure = ''
   if (ref) {
     const there = await ledgerTraceHas(inv, ref)
-    if (there.found) throw bad(`${ref} is still in Ledger Trace. Delete it there first, then try again.`)
-    if (there.error && !srn) throw bad(`Could not check ${ref} in Ledger Trace: ${there.error}`, 502)
-    if (there.error) unsure = ` Ledger Trace could not be checked: make sure ${ref} is deleted there.`
+    // Sent from here (through AIMS): the document carries this invoice's id, so it must go first. Only linked to a
+    // Ledger Trace document by a sync: nothing here keys it, so the link is simply let go — never a dead end.
+    if (there.found && srn) throw bad(`${ref} is still in Ledger Trace. Delete it there first, then try again.`)
+    if (there.found) unsure = ` ${ref} is still in Ledger Trace and is no longer linked here; “Check status” may link it again.`
+    else if (there.error) unsure = ` Ledger Trace could not be checked (${there.error}): make sure ${ref} is right there.`
   }
 
   const at = new Date().toISOString(), was = [srn, ref].filter(Boolean).join(' · ')
