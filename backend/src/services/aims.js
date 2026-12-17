@@ -189,6 +189,20 @@ export async function linkRows() {
       out.push({ leaseId: L._id, leaseRef: L.ref, propertyId: L.propertyId, property: propById[L.propertyId]?.name || '', city: propById[L.propertyId]?.city || '', ownerId: s.ownerId, owner: O.name, gstin: O.gstin || '', type, period, amount, gst: s.role !== 'coShare' && s.mode === 'Forward', payTiming: L.payTiming === 'Arrears' ? 'Arrears' : 'Advance', service: link?.no || '', provider: link?.provider || '' })
     }
   }
+  // A lease that has ended (or is not invoiced from this month on) may still have an invoice waiting to go to AIMS: it needs mapping too.
+  const have = new Set(out.map(r => `${r.leaseId}|${r.ownerId}|${r.type}`))
+  const open = await models.invoices.find({ type: { $in: AIMS_TYPES }, status: { $nin: ['Paid', 'Rejected'] }, 'aims.srn': { $exists: false }, 'lt.ref': { $exists: false } }).sort({ period: -1 }).lean()
+  const more = open.filter(i => i.leaseId && i.ownerId && !have.has(`${i.leaseId}|${i.ownerId}|${i.type}`))
+  if (more.length) {
+    const ls = Object.fromEntries((await models.leases.find({ _id: { $in: [...new Set(more.map(i => i.leaseId))] } }).lean()).map(L => [L._id, L]))
+    for (const i of more) {
+      const k = `${i.leaseId}|${i.ownerId}|${i.type}`, L = ls[i.leaseId], O = ownerById[i.ownerId]
+      if (have.has(k) || !L || !O) continue
+      have.add(k)
+      const link = L.aims?.[linkKey(i.ownerId, i.type)]
+      out.push({ leaseId: L._id, leaseRef: L.ref, propertyId: L.propertyId, property: propById[L.propertyId]?.name || '', city: propById[L.propertyId]?.city || '', ownerId: i.ownerId, owner: O.name, gstin: O.gstin || '', type: i.type, period: i.period, amount: +i.base || 0, gst: !i.voucher && +i.gst > 0, payTiming: L.payTiming === 'Arrears' ? 'Arrears' : 'Advance', service: link?.no || '', provider: link?.provider || '' })
+    }
+  }
   return out.sort((a, b) => a.property.localeCompare(b.property) || b.type.localeCompare(a.type) || a.owner.localeCompare(b.owner))
 }
 
