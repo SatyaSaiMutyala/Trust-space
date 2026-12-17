@@ -22,7 +22,7 @@ export default function TicketsPage() {
       <SampleBanner />
       <ListToolbar list={L} searchPlaceholder="Search number, issue, category or assignee" dateLabel="Raised">
         <ComboFilter list={L} label="Status" allLabel="All statuses" options={STATUS} width={160} />
-        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.name])} />
+        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.code ? `${p.name} (${p.code})` : p.name])} />
         <ListFilter list={L} name="responsibility" label="Responsibility" allLabel="Any responsibility" options={['Owner', 'TrustLab', 'Shared']} />
         <ListFilter list={L} name="priority" label="Priority" allLabel="Any priority" width={150} options={Object.entries(PRI).map(([k, v]) => [k, v.l])} />
       </ListToolbar>

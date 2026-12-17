@@ -71,7 +71,7 @@ export default function InspectionsPage() {
       <ListToolbar list={LV} searchPlaceholder="Search inspector, owner rep, kind or status" dateLabel="Inspected">
         <ListFilter list={L} name="kind" label="Kind" allLabel="All kinds" width={150} options={[['Move-in', 'Take-over'], ['Move-out', 'Handover']]} />
         <ListFilter list={L} name="status" label="Status" allLabel="All statuses" width={200} options={STATUS} />
-        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.name])} />
+        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.code ? `${p.name} (${p.code})` : p.name])} />
       </ListToolbar>
       <InspectionTable server={LV} pid={null} />
       <Pager list={LV} />

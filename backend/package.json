@@ -7,6 +7,7 @@
     "start": "node src/server.js",
     "seed": "node src/seed/seed.js",
     "create-admin": "node src/seed/create-admin.js",
+    "move-property": "node src/seed/move-property.js",
     "test": "node --test test/",
     "test:calc": "node --test ../shared/calc/test/",
     "dev:memory": "node src/dev-memory.js"

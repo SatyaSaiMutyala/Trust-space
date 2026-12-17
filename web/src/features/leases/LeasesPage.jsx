@@ -38,7 +38,7 @@ export default function LeasesPage() {
       <ListToolbar list={L} searchPlaceholder="Search lease reference or clauses" dateLabel="Start">
         <ListFilter list={L} name="status" label="Agreement" allLabel="Any status" options={[['Draft', 'Draft / term sheet'], ['Active', 'Signed & active']]} />
         <ListFilter list={L} name="gstMode" label="GST" allLabel="Any GST" options={[['Forward', 'GST 18%'], ['RCM', 'GST RCM'], ['None', 'No GST']]} />
-        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.name])} />
+        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.code ? `${p.name} (${p.code})` : p.name])} />
       </ListToolbar>
       {!L.rows.length && L.isFetching ? <TableSkeleton rows={6} cols={9} /> : L.rows.length ? (
         <Refreshing on={L.isFetching}><TableCard>

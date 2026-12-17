@@ -62,7 +62,7 @@ export default function InvoicesPage() {
       <ListToolbar list={L} searchPlaceholder="Search number, description or UTR" dateLabel="Invoice date">
         <ListFilter list={L} name="type" label="Type" allLabel="All types" options={INV_TYPES} width={150} />
         <ComboFilter list={L} label="Status" allLabel="All statuses" options={STATUS} width={150} />
-        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.name])} />
+        <ListFilter list={L} name="propertyId" label="Property" allLabel="All properties" width={220} options={scopeProps().map(p => [p.id, p.code ? `${p.name} (${p.code})` : p.name])} />
       </ListToolbar>
       <InvoiceTable list={L} compact={false} />
       <Pager list={L} />
