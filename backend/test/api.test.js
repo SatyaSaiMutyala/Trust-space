@@ -1570,24 +1570,26 @@ test('generate rent: one or several months, every lease or chosen ones; a run fo
   assert.match(mv[0].desc, /^Maintenance for May 2026/)
   assert.equal((await call('PATCH', '/leases/l5', { maintTo: '' })).status, 200)
   assert.equal(typeof runIfDue, 'function')
-  // two releases a month: advance leases on the 1st, arrears leases (l2) on the 28th, dated the 28th
+  // two releases a month: advance leases on the 1st, arrears leases (l2) on the month's last day, dated that day
   const leaseRefs = Object.fromEntries((await call('GET', '/leases?limit=50')).body.data.map(L => [L.id, L.ref]))
   const inv = async (period, leaseId) => (await call('GET', `/invoices?leaseId=${leaseId}&period=${period}&type=Rent&limit=10`)).body.data
   await runIfDue('2028-02-01')
   assert.ok((await inv('2028-02', 'l1')).length, 'advance lease billed on the 1st')
   assert.equal((await inv('2028-02', 'l1'))[0].date, '2028-02-01')
-  assert.equal((await inv('2028-02', 'l2')).length, 0, 'arrears lease waits for the 28th')
-  await runIfDue('2028-02-15'); assert.equal((await inv('2028-02', 'l2')).length, 0, 'still waiting mid-month')
-  await runIfDue('2028-02-28')
-  const arr = await inv('2028-02', 'l2'); assert.ok(arr.length, 'arrears lease billed on the 28th')
-  assert.ok(arr.every(i => i.date === '2028-02-28'), 'dated the 28th'); assert.ok(arr.every(i => /for Feb 2028/.test(i.desc)), 'for that same month'); assert.ok(arr.every(i => i.dueDate >= '2028-03-01'), 'due next month')
+  assert.equal((await inv('2028-02', 'l2')).length, 0, 'arrears lease waits for the last day')
+  await runIfDue('2028-02-28'); assert.equal((await inv('2028-02', 'l2')).length, 0, 'Feb 2028 has 29 days: not yet on the 28th')
+  await runIfDue('2028-02-29')
+  const arr = await inv('2028-02', 'l2'); assert.ok(arr.length, 'arrears lease billed on the last day')
+  assert.ok(arr.every(i => i.date === '2028-02-29'), 'dated the last day'); assert.ok(arr.every(i => /for Feb 2028/.test(i.desc)), 'for that same month'); assert.ok(arr.every(i => i.dueDate >= '2028-03-01'), 'due next month')
   assert.ok((await InvoiceRun.findById('rent-2028-02').lean()).parts.arrears)
-  assert.equal(await runIfDue('2028-02-28'), null, 'nothing twice')
-  // the 28th missed (server down to month-end): caught up on the next start, still dated the 28th
-  await runIfDue('2028-03-01'); assert.equal((await inv('2028-03', 'l2')).length, 0)
-  await InvoiceRun.updateOne({ _id: 'rent-2028-03' }, { $unset: { 'parts.arrears': 1 } })
-  await runIfDue('2028-04-02')
-  const late = await inv('2028-03', 'l2'); assert.ok(late.length && late.every(i => i.date === '2028-03-28'), 'missed 28th caught up')
+  assert.equal(await runIfDue('2028-02-29'), null, 'nothing twice')
+  // a 30-day month: the 30th, not before
+  await runIfDue('2028-04-01'); await runIfDue('2028-04-29'); assert.equal((await inv('2028-04', 'l2')).length, 0)
+  await runIfDue('2028-04-30'); assert.ok((await inv('2028-04', 'l2')).every(i => i.date === '2028-04-30') && (await inv('2028-04', 'l2')).length)
+  // the last day missed (server down): caught up on the next start, still dated that last day (a 31-day month)
+  await runIfDue('2028-05-01'); assert.equal((await inv('2028-05', 'l2')).length, 0)
+  await runIfDue('2028-06-02')
+  const late = await inv('2028-05', 'l2'); assert.ok(late.length && late.every(i => i.date === '2028-05-31'), 'missed last day caught up')
   assert.ok(leaseRefs.l2)
 })
 
@@ -1692,7 +1694,7 @@ test('AIMS: rent and maintenance go there as service receipts, the status comes 
     down = false; assert.equal((await call('POST', `/aims/send/${gen2[0].id}`)).status, 200)
     // a month before AIMS_FROM is not sent on its own, but can be sent by hand
     const sentBefore = got.length
-    const early = (await call('POST', '/invoices/generate', { period: '2028-05', types: ['Rent'] })).body.data.created
+    const early = (await call('POST', '/invoices/generate', { period: '2028-01', types: ['Rent'] })).body.data.created
     assert.ok(early.length && early.every(c => !c.aims)); assert.equal(got.length, sentBefore)
     const e1 = early.find(c => c.leaseRef === left.leaseRef) || early[0]
     const hand = await call('POST', `/aims/send/${e1.id}`); assert.equal(hand.status, 200, hand.body.message); assert.match((await get(e1.id)).aims.srn, /^SRN-/)
@@ -1719,4 +1721,33 @@ test('rent and maintenance are invoiced once for a lease, owner and month', asyn
   assert.equal((await call('PATCH', `/invoices/${again.body.data.id}`, { status: 'Rejected' })).status, 200)
   assert.equal((await call('POST', `/trash/invoices/${one.id}/restore`)).status, 200)
   assert.equal((await call('PATCH', `/invoices/${again.body.data.id}`, { status: 'Submitted' })).status, 409)
+})
+
+test('rent list: an Excel of the rent and maintenance due, advance and arrears, raised or not', async () => {
+  const ExcelJS = (await import('exceljs')).default
+  const get = async q => { const r = await fetch(`${base}/invoices/rent-list${q}`, { headers: { Authorization: 'Bearer ' + token } }); return { status: r.status, type: r.headers.get('content-type'), buf: Buffer.from(await r.arrayBuffer()) } }
+  await call('POST', '/invoices/generate', { period: '2029-03', types: ['Rent'] }) // rent raised, maintenance not yet
+  const r = await get('?from=2029-02&to=2029-03'); assert.equal(r.status, 200); assert.match(r.type, /spreadsheetml/)
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf)
+  assert.deepEqual(wb.worksheets.map(w => w.name), ['Summary', 'Advance', 'Arrears'])
+  const rowsOf = name => { const ws = wb.getWorksheet(name); const head = ws.getRow(1).values; const out = []; ws.eachRow((x, n) => { if (n > 1) out.push(Object.fromEntries(head.map((h, i) => [h, x.getCell(i).value]).filter(([h]) => h))) }); return out.filter(x => x.Month !== 'Total') }
+  const adv = rowsOf('Advance'), arr = rowsOf('Arrears')
+  assert.ok(adv.length && arr.length)
+  assert.ok(arr.every(x => x['Rent paid'] === 'Arrears') && adv.every(x => x['Rent paid'] === 'Advance'))
+  const mar = [...adv, ...arr].filter(x => x.Month === 'Mar 2029')
+  assert.ok(mar.filter(x => x.Type === 'Rent').every(x => x['Invoice no.'] && x.Status !== 'Not raised yet'), 'March rent raised')
+  assert.ok(mar.some(x => x.Type === 'Maintenance' && x.Status === 'Not raised yet' && x['Net payable'] > 0), 'maintenance not raised yet, with its figures')
+  assert.ok([...adv, ...arr].filter(x => x.Month === 'Feb 2029').every(x => x.Status === 'Not raised yet'))
+  assert.ok(arr.filter(x => x.Month === 'Mar 2029').every(x => new Date(x['Raised on']).toISOString().slice(0, 10) === '2029-03-31'), 'arrears raised on the last day')
+  // raised and not-raised figures agree
+  const raised = mar.find(x => x.Type === 'Rent'); const inv = (await call('GET', `/invoices?search=${encodeURIComponent(raised['Invoice no.'])}`)).body.data[0]
+  assert.equal(raised['Net payable'], inv.net)
+  // filters and checks
+  const onlyArr = new ExcelJS.Workbook(); await onlyArr.xlsx.load((await get('?from=2029-03&timing=Arrears&types=Maintenance')).buf)
+  assert.deepEqual(onlyArr.worksheets.map(w => w.name), ['Summary', 'Arrears'])
+  assert.equal((await get('?from=2029-03&to=2029-01')).status, 400)
+  assert.equal((await get('?from=2029-3')).status, 400)
+  assert.equal((await get('?from=2026-01&to=2029-12')).status, 400)
+  const owner = await tokenFor('sr.kondapalli@example.com')
+  assert.equal((await fetch(`${base}/invoices/rent-list`, { headers: { Authorization: 'Bearer ' + owner.accessToken } })).status, 403)
 })

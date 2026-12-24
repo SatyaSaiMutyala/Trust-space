@@ -3,7 +3,7 @@
  *
  * SEND      POST {AIMS_URL}/api/export/truspace/invoice/            X-Api-Key: AIMS_API_KEY
  *   Each rent and maintenance invoice from AIMS_FROM on is sent once, as it is generated (the 1st for advance leases, the
- *   28th for arrears leases). AIMS books it as a Service Order and a Service Receipt (SRN) against the AIMS service the
+ *   last day of the month for arrears leases). AIMS books it as a Service Order and a Service Receipt (SRN) against the AIMS service the
  *   lease, owner and type are mapped to, with the figures worked out here. The SRN then goes on to Ledger Trace from AIMS,
  *   where it is approved and paid. The TruSpace invoice id is the key there: sending again never books a second one.
  *   A send that fails is kept on the invoice (aims.error) for "Send again to AIMS".

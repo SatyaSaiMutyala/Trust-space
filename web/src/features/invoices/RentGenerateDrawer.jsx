@@ -1,6 +1,6 @@
 /* Generate rent & maintenance (Rent & invoices → Generate rent & maintenance). Nothing is created until "Generate" at
    the bottom is pressed. Choose what to raise (rent, maintenance — a separate invoice, for leases with fixed monthly
-   maintenance — or both), the months (any earlier month too) with the invoice date for each (blank = the release day: the 1st for advance leases, the 28th for
+   maintenance — or both), the months (any earlier month too) with the invoice date for each (blank = the release day: the 1st for advance leases, the last day of the month for
    arrears leases; any date, earlier ones too), and every owner or chosen ones. The server skips anything already invoiced, draft leases, rent-free months
    and closed terminations, and says why. When invoices are raised the drawer closes (the toast says what was raised);
    when nothing is raised it stays open with the reasons. */
@@ -119,7 +119,7 @@ export default function RentGenerateDrawer() {
         </Box>
       </Panel>
 
-      <Panel title={<h3>3. Invoice date</h3>} sub="The date printed on each invoice. Leave blank for the usual day: the 1st for leases paid in advance, the 28th for leases paid in arrears. Or set one date for all; earlier ones work too." sx={{ mt: 2 }}>
+      <Panel title={<h3>3. Invoice date</h3>} sub="The date printed on each invoice. Leave blank for the usual day: the 1st for leases paid in advance, the last day of the month for leases paid in arrears. Or set one date for all; earlier ones work too." sx={{ mt: 2 }}>
         {months.length ? (
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 1.25 }}>
             {[...months].sort().map(p => (

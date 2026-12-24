@@ -29,6 +29,7 @@ import ImportDrawer from './import/ImportDrawer'
 import ExtendDrawer from './leases/ExtendDrawer'
 import EditUserDrawer from './access/EditUserDrawer'
 import RentGenerateDrawer from './invoices/RentGenerateDrawer'
+import RentListDrawer from './invoices/RentListDrawer'
 
 export const DRAWERS = {
   property: PropertyFormDrawer, lease: LeaseFormDrawer, leaseView: LeaseViewDrawer,
@@ -39,5 +40,5 @@ export const DRAWERS = {
   req: ReqDrawer, site: SiteDrawer, partner: PartnerDrawer, partners: PartnersDrawer,
   rentMonth: RentMonthDrawer, depAdj: DepAdjDrawer, ownerChange: OwnerChangeDrawer, opening: OpeningDrawer, obPay: ObPayDrawer,
   tdsMonth: TdsMonthDrawer, tdsChallan: TdsChallanDrawer, tdsReturn: TdsReturnDrawer, tds16: Tds16Drawer, tdsCert: TdsCertDrawer,
-  import: ImportDrawer, extend: ExtendDrawer, user: EditUserDrawer, rentGenerate: RentGenerateDrawer,
+  import: ImportDrawer, extend: ExtendDrawer, user: EditUserDrawer, rentGenerate: RentGenerateDrawer, rentList: RentListDrawer,
 }

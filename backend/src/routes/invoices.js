@@ -3,6 +3,7 @@
  *                                        types?: ["Rent", "Maintenance"] } — those invoices for those months (default:
  *                                      this month, both types) for those leases / owners (default: everyone); { period } still works
  *   GET  /api/invoices/generate        ?period=2026-11         — what the last run for that month did
+ *   GET  /api/invoices/rent-list       ?from=2026-10&to=2026-12&timing=Advance|Arrears&types=Rent,Maintenance — the Excel list
  * Mounted before the generic /api/invoices/:id routes. */
 import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
@@ -10,6 +11,7 @@ import { generateRentInvoices, generateRentFor, lastRun, GEN_TYPES } from '../se
 import { ok } from '../utils/respond.js'
 import { badRequest } from '../utils/ApiError.js'
 import { count } from '../utils/text.js'
+import { rentListWorkbook, monthsBetween, TIMINGS, LIST_TYPES } from '../services/rentList.js'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const perLabel = p => `${MONTHS[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}`
@@ -23,6 +25,23 @@ const what = created => {
   return `${parts.map(([t, k]) => `${k} ${t}`).join(' and ')} invoices`
 }
 const staffOnly = [requireAuth, requireRole('admin', 'staff')] // only these two paths — everything else under /invoices falls through to the generic routes
+
+router.get('/rent-list', ...staffOnly, async (req, res) => {
+  const now = todayIST().slice(0, 7)
+  const from = String(req.query.from || now), to = String(req.query.to || from)
+  if (![from, to].every(p => /^\d{4}-(0[1-9]|1[0-2])$/.test(p))) throw badRequest('The months must look like 2026-11.', { from: 'Use YYYY-MM', to: 'Use YYYY-MM' })
+  if (to < from) throw badRequest('“To” must be the same month as “From” or later.')
+  const periods = monthsBetween(from, to)
+  if (periods.length > 36) throw badRequest('Choose at most 36 months at a time.')
+  const timing = req.query.timing ? String(req.query.timing) : undefined
+  if (timing && !TIMINGS.includes(timing)) throw badRequest('Rent paid must be Advance or Arrears (or leave it out for both).')
+  const types = req.query.types ? String(req.query.types).split(',').filter(t => LIST_TYPES.includes(t)) : LIST_TYPES
+  if (!types.length) throw badRequest('Choose Rent, Maintenance or both.')
+  const { buf } = await rentListWorkbook({ periods, timing, types })
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  res.setHeader('Content-Disposition', `attachment; filename="truspace-rent-list-${from}${to !== from ? '-to-' + to : ''}${timing ? '-' + timing.toLowerCase() : ''}.xlsx"`)
+  res.send(buf)
+})
 
 router.post('/generate', ...staffOnly, async (req, res) => {
   const b = req.body || {}
@@ -44,7 +63,7 @@ router.post('/generate', ...staffOnly, async (req, res) => {
     if (!Array.isArray(b.ownerIds) || !b.ownerIds.length) throw badRequest('Choose at least one owner, or leave the list out for every owner.')
     ownerIds = [...new Set(b.ownerIds.map(String))].slice(0, 1000)
   }
-  // invoice dates: { dates: { '2026-12': '2026-12-05' } } — any real date, earlier ones too; missing = the lease's release day (1st, or the 28th for arrears)
+  // invoice dates: { dates: { '2026-12': '2026-12-05' } } — any real date, earlier ones too; missing = the lease's release day (1st, or the last day of the month for arrears)
   const dates = {}
   if (b.dates !== undefined) {
     if (!b.dates || typeof b.dates !== 'object' || Array.isArray(b.dates)) throw badRequest('Send the invoice dates as { "2026-12": "2026-12-05" }.')

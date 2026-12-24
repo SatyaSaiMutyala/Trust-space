@@ -200,7 +200,7 @@ export function schedule(L, ctx) {
     if (ch) prevRate = rate; p = perAdd(p, 1)
   }
   /* Billing month and cash flow. In advance: a month's rent is billed and paid in that month, nothing is owed at month-end.
-     In arrears: it is billed on the 28th of the same month (billIn), is a liability at month-end (liab) and is paid next month (cash = previous month's net);
+     In arrears: it is billed on the last day of the same month (billIn), is a liability at month-end (liab) and is paid next month (cash = previous month's net);
      the last month is paid after the term ends (tail). */
   const arr = L.payTiming === 'Arrears'
   rows.forEach((r, i) => { r.billIn = r.p; r.liab = arr ? r.net : 0; r.cash = arr ? (i ? rows[i - 1].net : 0) : r.net; r.cashFor = arr ? (i ? rows[i - 1].p : null) : r.p })

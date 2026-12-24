@@ -19,12 +19,16 @@ export async function deriveInvoice(rec, existing, { models }) {
   if (existing && sameInputs(rec, existing)) return { ...rec, voucher: !!existing.voucher, base: existing.base, gst: existing.gst, rcm: existing.rcm, tds: existing.tds, tdsRate: existing.tdsRate, total: existing.total, net: existing.net, computedBy: existing.computedBy }
   const [L, O] = await Promise.all([models.leases.findById(rec.leaseId).lean(), models.owners.findById(rec.ownerId).lean()])
   if (!L) return rec
-  const lease = { ...L, id: L._id }; const owner = O ? { ...O, id: O._id } : undefined
-  const ctx = makeCtx({ today: new Date().toISOString().slice(0, 10), ownerOf: () => owner })
+  return { ...rec, ...figuresFor({ ...L, id: L._id }, O ? { ...O, id: O._id } : undefined, rec), computedBy: 'server' }
+}
+
+/** An invoice's figures from its lease and owner (pure): what deriveInvoice stores, and what the rent list shows for one not raised yet. */
+export function figuresFor(lease, owner, rec, today = new Date().toISOString().slice(0, 10)) {
+  const ctx = makeCtx({ today, ownerOf: () => owner })
   const voucher = ['Co-share', 'Maintenance'].includes(owner?.party) // a co-share or maintenance person raises no invoice: this record is their payment voucher, never with GST
   const gstOn = gstFlag(rec) && !!owner?.gstin && !voucher // GST can only be charged by a registered owner
   const c = calc(lease, rec.type, rec.base, rec.period, gstOn, rec.ownerId, ctx)
-  return { ...rec, voucher, base: c.base, gst: voucher ? 0 : c.gst, rcm: voucher ? 0 : c.rcm, tds: c.tds, tdsRate: c.tdsRate, total: c.base + (voucher ? 0 : c.gst), net: c.base + (voucher ? 0 : c.gst) - c.tds, computedBy: 'server' }
+  return { voucher, base: c.base, gst: voucher ? 0 : c.gst, rcm: voucher ? 0 : c.rcm, tds: c.tds, tdsRate: c.tdsRate, total: c.base + (voucher ? 0 : c.gst), net: c.base + (voucher ? 0 : c.gst) - c.tds }
 }
 
 /** Deposit adjustments on a lease: the TDS of a new or changed adjustment is what the rent invoice (or, without one, the
