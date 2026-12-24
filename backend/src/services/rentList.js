@@ -5,7 +5,8 @@
  * is raised (number, status, AIMS SRN, payment); one not raised yet shows the figures it will have. Invoices raised by
  * hand for a month the schedule no longer expects are listed too, so the totals match the register.
  *
- * Excel: Summary (month × advance/arrears × rent/maintenance), then an Advance sheet and an Arrears sheet.
+ * Excel: Summary (one row per month, property and vendor, with the full amount at the end), then an Advance sheet and an
+ * Arrears sheet (one row per invoice: rent and maintenance apart).
  */
 import ExcelJS from 'exceljs'
 import { models } from '../models/index.js'
@@ -47,7 +48,7 @@ export async function rentListRows({ periods, timing, types = LIST_TYPES }) {
     const v = i || fig
     return {
       period, month: perLabel(period), timing: L ? timingOf(L) : '—', release: L ? releaseDate(L, period) : '', property: P.name || '', code: P.code || '', city: P.city || '',
-      lease: L?.ref || '', owner: O.name || ownerId || '', pan: O.pan || '', gstin: O.gstin || '', type,
+      lease: L?.ref || '', owner: O.name || ownerId || '', vendorCode: O.vendorCode || '', aimsService: L?.aims?.[`${ownerId}|${type}`]?.no || '', aimsVendor: L?.aims?.[`${ownerId}|${type}`]?.provider || '', pan: O.pan || '', gstin: O.gstin || '', type,
       base: +v.base || 0, gst: +v.gst || 0, tds: +v.tds || 0, net: +v.net || 0, number: i?.number || '', date: i?.date || '',
       status: i ? invState(i, today) : 'Not raised yet', srn: i?.aims?.srn || '', paidOn: i?.paidDate || '', utr: i?.utr || '', paid: i?.paidAmount ?? '',
     }
@@ -85,7 +86,7 @@ export async function rentListRows({ periods, timing, types = LIST_TYPES }) {
 
 const COLS = [
   ['Month', 'month', 10], ['Rent paid', 'timing', 10], ['Raised on', 'release', 12, 'date'], ['Property', 'property', 30], ['Code', 'code', 12], ['City', 'city', 14],
-  ['Lease', 'lease', 18], ['Owner', 'owner', 26], ['PAN', 'pan', 12], ['GSTIN', 'gstin', 17], ['Type', 'type', 12],
+  ['Lease', 'lease', 18], ['Vendor name', 'owner', 26], ['Vendor code', 'vendorCode', 12], ['AIMS service', 'aimsService', 18], ['AIMS vendor', 'aimsVendor', 24], ['PAN', 'pan', 12], ['GSTIN', 'gstin', 17], ['Type', 'type', 12],
   ['Amount', 'base', 12, 'inr'], ['GST', 'gst', 11, 'inr'], ['TDS', 'tds', 11, 'inr'], ['Net payable', 'net', 13, 'inr'],
   ['Invoice no.', 'number', 16], ['Invoice date', 'date', 12, 'date'], ['Status', 'status', 14], ['AIMS SRN', 'srn', 17], ['Paid on', 'paidOn', 12, 'date'], ['UTR', 'utr', 20], ['Paid amount', 'paid', 13, 'inr'],
 ]
@@ -113,20 +114,29 @@ const sum = (rows, k) => rows.reduce((a, r) => a + (+r[k] || 0), 0)
 export async function rentListWorkbook({ periods, timing, types }) {
   const rows = await rentListRows({ periods, timing, types })
   const wb = new ExcelJS.Workbook(); wb.creator = 'TruSpace'; wb.created = new Date()
+  // Summary: one row per month, property and vendor — rent and maintenance side by side — and the full amount at the end
   const ws = wb.addWorksheet('Summary', { views: [{ state: 'frozen', ySplit: 3 }] })
   ws.getCell('A1').value = `Rent & maintenance · ${perLabel(periods[0])}${periods.length > 1 ? ` – ${perLabel(periods.at(-1))}` : ''}${timing ? ` · ${timing.toLowerCase()} leases` : ''}`
   ws.getCell('A1').font = { bold: true, size: 13 }
-  ws.getRow(3).values = ['Month', 'Rent paid', 'Type', 'Count', 'Amount', 'GST', 'TDS', 'Net payable', 'Raised', 'Not raised yet', 'Paid']
-  ws.getRow(3).eachCell(c => Object.assign(c, HEAD))
-  ws.columns = [12, 11, 13, 8, 14, 12, 12, 14, 9, 14, 8].map(width => ({ width }))
-  for (const p of periods) for (const tm of TIMINGS) for (const ty of types) {
-    const g = rows.filter(r => r.period === p && r.timing === tm && r.type === ty)
-    if (!g.length) continue
-    const x = ws.addRow([perLabel(p), tm, ty, g.length, sum(g, 'base'), sum(g, 'gst'), sum(g, 'tds'), sum(g, 'net'), g.filter(r => r.number).length, g.filter(r => !r.number).length, g.filter(r => r.status === 'Paid').length])
-    for (const c of [5, 6, 7, 8]) x.getCell(c).numFmt = INR
+  const SUM = [['Month', 10], ['Rent paid', 10], ['Raised on', 12], ['Property', 30], ['Code', 12], ['City', 14], ['Lease', 18], ['Vendor name', 26], ['Vendor code', 12], ['AIMS vendor', 24], ['PAN', 12], ['GSTIN', 17],
+    ['Rent', 12], ['Maintenance', 13], ['GST', 11], ['TDS', 11], ['Net payable', 13], ['Invoices', 22], ['Status', 16]]
+  ws.getRow(3).values = SUM.map(c => c[0]); ws.getRow(3).eachCell(c => Object.assign(c, HEAD))
+  ws.columns = SUM.map(([, width]) => ({ width }))
+  const money = [13, 14, 15, 16, 17]
+  const groups = new Map()
+  for (const x of rows) { const k = [x.period, x.timing, x.lease, x.property, x.owner].join('|'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x) }
+  for (const g of groups.values()) {
+    const x = g[0], st = [...new Set(g.map(y => y.status))]
+    const row = ws.addRow([x.month, x.timing, asDate(x.release), x.property, x.code, x.city, x.lease, x.owner, x.vendorCode, [...new Set(g.map(y => y.aimsVendor).filter(Boolean))].join(', '), x.pan, x.gstin,
+      sum(g.filter(y => y.type === 'Rent'), 'base'), sum(g.filter(y => y.type === 'Maintenance'), 'base'), sum(g, 'gst'), sum(g, 'tds'), sum(g, 'net'), g.map(y => y.number).filter(Boolean).join(', '), st.join(' / ')])
+    row.getCell(3).numFmt = 'dd mmm yyyy'; for (const c of money) row.getCell(c).numFmt = INR
+    if (st.length === 1 && st[0] === 'Not raised yet') row.font = { color: { argb: 'FF8A5A00' } }
   }
-  const t = ws.addRow(['Total', '', '', rows.length, sum(rows, 'base'), sum(rows, 'gst'), sum(rows, 'tds'), sum(rows, 'net'), rows.filter(r => r.number).length, rows.filter(r => !r.number).length, rows.filter(r => r.status === 'Paid').length])
-  t.font = { bold: true }; for (const c of [5, 6, 7, 8]) t.getCell(c).numFmt = INR
+  if (!rows.length) ws.addRow(['Nothing due for these months.'])
+  const t = ws.addRow(['Total', '', '', `${groups.size} line${groups.size === 1 ? '' : 's'}`, '', '', '', '', '', '', '', '', sum(rows.filter(y => y.type === 'Rent'), 'base'), sum(rows.filter(y => y.type === 'Maintenance'), 'base'), sum(rows, 'gst'), sum(rows, 'tds'), sum(rows, 'net')])
+  t.font = { bold: true }; for (const c of money) t.getCell(c).numFmt = INR
+  t.eachCell(c => { c.border = { top: { style: 'thin' }, bottom: { style: 'double' } } })
+  ws.autoFilter = { from: 'A3', to: { row: 3, column: SUM.length } }
   for (const tm of TIMINGS) if (!timing || timing === tm) listSheet(wb, tm, rows.filter(r => r.timing === tm))
   const other = rows.filter(r => !TIMINGS.includes(r.timing))
   if (other.length) listSheet(wb, 'Lease not found', other)

@@ -1730,6 +1730,11 @@ test('rent list: an Excel of the rent and maintenance due, advance and arrears, 
   const r = await get('?from=2029-02&to=2029-03'); assert.equal(r.status, 200); assert.match(r.type, /spreadsheetml/)
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf)
   assert.deepEqual(wb.worksheets.map(w => w.name), ['Summary', 'Advance', 'Arrears'])
+  const sm = wb.getWorksheet('Summary'); const sh = sm.getRow(3).values
+  assert.ok(['Property', 'Vendor name', 'Vendor code', 'Rent', 'Maintenance', 'Net payable'].every(h => sh.includes(h)))
+  const last = sm.getRow(sm.rowCount); assert.equal(last.getCell(1).value, 'Total')
+  let lines = 0; sm.eachRow((x, n) => { if (n > 3 && n < sm.rowCount) lines += +x.getCell(sh.indexOf('Net payable')).value || 0 })
+  assert.equal(last.getCell(sh.indexOf('Net payable')).value, lines, 'the total is the sum of the property lines')
   const rowsOf = name => { const ws = wb.getWorksheet(name); const head = ws.getRow(1).values; const out = []; ws.eachRow((x, n) => { if (n > 1) out.push(Object.fromEntries(head.map((h, i) => [h, x.getCell(i).value]).filter(([h]) => h))) }); return out.filter(x => x.Month !== 'Total') }
   const adv = rowsOf('Advance'), arr = rowsOf('Arrears')
   assert.ok(adv.length && arr.length)
