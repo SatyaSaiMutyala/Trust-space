@@ -6,11 +6,12 @@
  * hand for a month the schedule no longer expects are listed too, so the totals match the register.
  *
  * Excel: Summary (one row per month, property and vendor, with the full amount at the end), then an Advance sheet and an
- * Arrears sheet (one row per invoice: rent and maintenance apart).
+ * Arrears sheet (one row per invoice: rent and maintenance apart), and a Rent & deposit sheet (one row per lease: starting
+ * rent, current rent, maintenance, security deposit and advance rent).
  */
 import ExcelJS from 'exceljs'
 import { models } from '../models/index.js'
-import { makeCtx, schedRow, terminationStopPeriod, invState } from '../../../shared/calc/index.js'
+import { makeCtx, schedRow, terminationStopPeriod, invState, rentAt, escAmt, rentStartOf, depAdjusted, allLeaseOwners } from '../../../shared/calc/index.js'
 import { figuresFor } from '../resources/derive.js'
 import { maintSplit } from './aims.js'
 import { releaseDate } from './invoiceGenerator.js'
@@ -110,6 +111,49 @@ function listSheet(wb, name, rows) {
 }
 const sum = (rows, k) => rows.reduce((a, r) => a + (+r[k] || 0), 0)
 
+/** Rent & deposit: one row per lease — starting rent, rent today, maintenance, security deposit and advance rent. */
+async function depositSheet(wb, timing) {
+  const today = todayIST()
+  const [leases, owners, props] = await Promise.all([models.leases.find({ status: { $ne: 'Draft' } }).lean(), models.owners.find({}).lean(), models.properties.find({}).lean()])
+  const ownerById = Object.fromEntries(owners.map(o => [o._id, o])); const propById = Object.fromEntries(props.map(p => [p._id, p]))
+  const ws = wb.addWorksheet('Rent & deposit', { views: [{ state: 'frozen', ySplit: 3 }] })
+  ws.getCell('A1').value = `Rent & security deposit · as on ${perLabel(today.slice(0, 7))} ${+today.slice(8)}${timing ? ` · ${timing.toLowerCase()} leases` : ''}`
+  ws.getCell('A1').font = { bold: true, size: 13 }
+  const C = [['Property', 30], ['Code', 12], ['City', 14], ['Lease', 18], ['Vendor name', 30], ['Vendor code', 14], ['Rent paid', 10], ['Start', 12], ['End', 12], ['Status', 12],
+    ['Starting rent', 13], ['Current rent', 13], ['Escalation', 20], ['Maintenance', 13], ['Security deposit', 15], ['Deposit adjusted', 15], ['Deposit held', 14], ['Advance rent', 13]]
+  ws.getRow(3).values = C.map(c => c[0]); ws.getRow(3).eachCell(c => Object.assign(c, HEAD))
+  ws.columns = C.map(([, width]) => ({ width }))
+  const money = [11, 12, 14, 15, 16, 17, 18], dates = [8, 9]
+  const list = leases.filter(L => !timing || (L.payTiming === 'Arrears' ? 'Arrears' : 'Advance') === timing)
+    .map(L => ({ L: { ...L, id: L._id }, P: propById[L.propertyId] || {} }))
+    .sort((a, b) => (a.P.name || '').localeCompare(b.P.name || '') || (a.L.start || '').localeCompare(b.L.start || ''))
+  const tot = Array(C.length + 1).fill(0)
+  for (const { L, P } of list) {
+    const os = allLeaseOwners(L).map(o => ownerById[o.ownerId]).filter(Boolean)
+    const end = L.exit?.effective && L.exit.effective < L.end ? L.exit.effective : L.end
+    const ended = (L.exit && L.exit.stage >= 5) || (end && end < today)
+    const rs = L.start ? rentStartOf(L) : ''
+    const at = !rs ? '' : today < rs ? rs : end && today > end ? end : today
+    const startRent = rs ? Math.round(rentAt(L, rs)) : 0, curRent = at ? Math.round(rentAt(L, at)) : 0
+    const maint = L.maintType === 'Fixed monthly' ? Math.round(L.maintEsc && at ? escAmt(L, L.maint, at) : +L.maint || 0) : 0
+    const dep = +L.deposit || 0, adj = depAdjusted(L)
+    const esc = +L.escPct ? `${+L.escPct}%` : +L.escAdd ? `₹${(+L.escAdd).toLocaleString('en-IN')}` : ''
+    const vals = [P.name || '', P.code || '', P.city || '', L.ref || '', os.map(o => o.name).join(', '), os.map(o => o.vendorCode).filter(Boolean).join(', '),
+      L.payTiming === 'Arrears' ? 'Arrears' : 'Advance', asDate(L.start), asDate(end), ended ? 'Ended' : today < (L.start || '') ? 'Not started' : 'Running',
+      startRent, curRent, esc ? `${esc} every ${+L.escEvery || 12} months` : 'None', maint, dep, adj, dep - adj, +L.advanceRent || 0]
+    const row = ws.addRow(vals)
+    for (const c of money) { row.getCell(c).numFmt = INR; if (!ended) tot[c] += +vals[c - 1] || 0 }
+    for (const c of dates) row.getCell(c).numFmt = 'dd mmm yyyy'
+    if (ended) row.font = { color: { argb: 'FF888888' } }
+  }
+  if (!list.length) ws.addRow(['No leases.'])
+  const running = list.filter(({ L }) => !((L.exit && L.exit.stage >= 5) || ((L.exit?.effective && L.exit.effective < L.end ? L.exit.effective : L.end) < today))).length
+  const t = ws.addRow(['Total (running leases)', '', '', `${running} lease${running === 1 ? '' : 's'}`, '', '', '', '', '', '', ...money.map(c => tot[c]).slice(0, 2), '', ...money.slice(2).map(c => tot[c])])
+  t.font = { bold: true }; for (const c of money) t.getCell(c).numFmt = INR
+  t.eachCell(c => { c.border = { top: { style: 'thin' }, bottom: { style: 'double' } } })
+  ws.autoFilter = { from: 'A3', to: { row: 3, column: C.length } }
+}
+
 /** The workbook. */
 export async function rentListWorkbook({ periods, timing, types }) {
   const rows = await rentListRows({ periods, timing, types })
@@ -140,6 +184,7 @@ export async function rentListWorkbook({ periods, timing, types }) {
   for (const tm of TIMINGS) if (!timing || timing === tm) listSheet(wb, tm, rows.filter(r => r.timing === tm))
   const other = rows.filter(r => !TIMINGS.includes(r.timing))
   if (other.length) listSheet(wb, 'Lease not found', other)
+  await depositSheet(wb, timing)
   return { buf: Buffer.from(await wb.xlsx.writeBuffer()), rows }
 }
 

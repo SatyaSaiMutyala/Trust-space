@@ -1729,7 +1729,12 @@ test('rent list: an Excel of the rent and maintenance due, advance and arrears, 
   await call('POST', '/invoices/generate', { period: '2029-03', types: ['Rent'] }) // rent raised, maintenance not yet
   const r = await get('?from=2029-02&to=2029-03'); assert.equal(r.status, 200); assert.match(r.type, /spreadsheetml/)
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf)
-  assert.deepEqual(wb.worksheets.map(w => w.name), ['Summary', 'Advance', 'Arrears'])
+  assert.deepEqual(wb.worksheets.map(w => w.name), ['Summary', 'Advance', 'Arrears', 'Rent & deposit'])
+  const dp = wb.getWorksheet('Rent & deposit'); const dh = dp.getRow(3).values
+  assert.ok(['Property', 'Vendor name', 'Vendor code', 'Starting rent', 'Current rent', 'Security deposit', 'Advance rent'].every(h => dh.includes(h)))
+  assert.ok(dp.rowCount > 4 && String(dp.getRow(dp.rowCount).getCell(1).value).startsWith('Total'))
+  let deps = 0; dp.eachRow((x, n) => { if (n > 3 && n < dp.rowCount && x.getCell(dh.indexOf('Status')).value !== 'Ended') deps += +x.getCell(dh.indexOf('Security deposit')).value || 0 })
+  assert.equal(dp.getRow(dp.rowCount).getCell(dh.indexOf('Security deposit')).value, deps, 'deposit total is the sum of the running leases')
   const sm = wb.getWorksheet('Summary'); const sh = sm.getRow(3).values
   assert.ok(['Property', 'Vendor name', 'Vendor code', 'Rent', 'Maintenance', 'Net payable'].every(h => sh.includes(h)))
   const last = sm.getRow(sm.rowCount); assert.equal(last.getCell(1).value, 'Total')
@@ -1749,7 +1754,7 @@ test('rent list: an Excel of the rent and maintenance due, advance and arrears, 
   assert.equal(raised['Net payable'], inv.net)
   // filters and checks
   const onlyArr = new ExcelJS.Workbook(); await onlyArr.xlsx.load((await get('?from=2029-03&timing=Arrears&types=Maintenance')).buf)
-  assert.deepEqual(onlyArr.worksheets.map(w => w.name), ['Summary', 'Arrears'])
+  assert.deepEqual(onlyArr.worksheets.map(w => w.name), ['Summary', 'Arrears', 'Rent & deposit'])
   assert.equal((await get('?from=2029-03&to=2029-01')).status, 400)
   assert.equal((await get('?from=2029-3')).status, 400)
   assert.equal((await get('?from=2026-01&to=2029-12')).status, 400)
