@@ -34,6 +34,7 @@ import TravelExploreOutlinedIcon from '@mui/icons-material/TravelExploreOutlined
 import ApartmentOutlinedIcon from '@mui/icons-material/ApartmentOutlined'
 import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined'
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined'
+import RequestQuoteOutlinedIcon from '@mui/icons-material/RequestQuoteOutlined'
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined'
 import AccountBalanceOutlinedIcon from '@mui/icons-material/AccountBalanceOutlined'
 import PlaylistAddCheckOutlinedIcon from '@mui/icons-material/PlaylistAddCheckOutlined'
@@ -75,7 +76,7 @@ function readPinned() {
 const MOD = {
   overview: [DashboardOutlinedIcon, '#7FB3FF', 'Portfolio'], sites: [TravelExploreOutlinedIcon, '#FF8C1A', 'Portfolio'], properties: [ApartmentOutlinedIcon, '#12C48B', 'Portfolio'],
   leases: [DescriptionOutlinedIcon, '#2288EE', 'Portfolio'], 'o-home': [HomeWorkOutlinedIcon, '#12C48B', 'Portfolio'], 'o-me': [PersonOutlineOutlinedIcon, '#4FD1A5', 'Portfolio'], 'o-docs': [FolderOpenOutlinedIcon, '#2288EE', 'Portfolio'],
-  invoices: [ReceiptLongOutlinedIcon, '#FFC400', 'Money'], ledgers: [AccountBalanceOutlinedIcon, '#5FD3F3', 'Money'], opening: [PlaylistAddCheckOutlinedIcon, '#976BFF', 'Money'], tds: [PercentOutlinedIcon, '#F5A300', 'Money'],
+  invoices: [ReceiptLongOutlinedIcon, '#FFC400', 'Money'], ledgers: [AccountBalanceOutlinedIcon, '#5FD3F3', 'Money'], opening: [PlaylistAddCheckOutlinedIcon, '#976BFF', 'Money'], register: [RequestQuoteOutlinedIcon, '#4DB6AC', 'Money'], tds: [PercentOutlinedIcon, '#F5A300', 'Money'],
   inspections: [FactCheckOutlinedIcon, '#33CC55', 'Operations'], tickets: [BuildOutlinedIcon, '#FF5D5D', 'Operations'], messages: [ChatBubbleOutlineOutlinedIcon, '#FF7FB6', 'Operations'], exits: [MeetingRoomOutlinedIcon, '#FF9E4A', 'Operations'],
   owners: [PeopleAltOutlinedIcon, '#0EA5A5', 'People & admin'], access: [AdminPanelSettingsOutlinedIcon, '#93A8B8', 'People & admin'], trash: [DeleteOutlineOutlinedIcon, '#93A8B8', 'People & admin'],
 }

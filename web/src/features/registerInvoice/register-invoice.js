@@ -1,0 +1,696 @@
+/* eslint-disable */
+/* Register invoice: raise a provider's invoice into AIMS and follow it to payment.
+
+   The same file runs in every TrustLab application (TAMS, TAMS IT, MiRoute,
+   QTQMS, TrustComply, Trust People, TruSpace). It keeps nothing itself: the
+   providers, purchase orders and the list all come from AIMS through the
+   application's own server.
+
+     RegisterInvoice.mount(element, {
+       base:    '/register-invoice/api',    // masters, pos, list, submit, file
+       app:     'TAMS',                     // shown in the text
+       headers: function () { return {'X-CSRF-TOKEN': '...'}; },
+       canSubmit: true,                     // false: the list only
+       accent:  '#0f766e'
+     })  ->  { destroy: function () {} }
+*/
+(function (root) {
+  'use strict';
+
+  /* ------------------------------------------------------------- helpers */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+  }
+  function r2(n) { return Math.round((+n || 0) * 100) / 100; }
+  function inr(n) { return '\u20b9' + r2(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+  function iso(d) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+  function day(s) { var d = new Date(String(s).slice(0, 10) + 'T00:00:00'); return isNaN(d) ? null : d; }
+  function today() { return iso(new Date()); }
+  function addMonths(s, n) {
+    var d = day(s); if (!d) return '';
+    var dd = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n);
+    d.setDate(Math.min(dd, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return iso(d);
+  }
+  function plusDays(s, n) { var d = day(s); if (!d) return ''; d.setDate(d.getDate() + (+n || 0)); return iso(d); }
+  function fmtD(s) {
+    var d = s && day(s);
+    return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '\u2014';
+  }
+  function fmtT(s) {
+    var d = s ? new Date(s) : null;
+    return d && !isNaN(d) ? d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+  }
+  function size(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  function newId() {
+    if (root.crypto && root.crypto.randomUUID) return root.crypto.randomUUID();
+    var s = ''; for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16); return s;
+  }
+  function uniq(list) { return list.filter(function (x, i) { return x && list.indexOf(x) === i; }); }
+
+  var ICON = {
+    invoice: '<path d="M6 3h9l4 4v14l-2.5-1.6L14 21l-2-1.6L10 21l-2.5-1.6L5 21V4a1 1 0 0 1 1-1z"/><path d="M9 9h6M9 13h6"/>',
+    building: '<path d="M4 21V5l8-3v19M12 9l8 3v9M2 21h20M8 8v.01M8 12v.01M8 16v.01M16 15v.01M16 18v.01"/>',
+    cart: '<path d="M3 4h2l2.4 11h10.2L20 7H6"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="16.5" cy="19.5" r="1.3"/>',
+    tool: '<path d="M14.5 6.5a4 4 0 0 0-5.3 5L3.5 17.2a2 2 0 1 0 3.3 3.3l5.7-5.7a4 4 0 0 0 5-5.3l-2.7 2.7-2.5-.5-.5-2.5z"/>',
+    clip: '<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/>',
+    upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    alert: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    refresh: '<path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+    wallet: '<path d="M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12v3M16 13.5h.01"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+    percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+    trend: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
+    shield: '<path d="M12 3 4.5 6v5.5c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15 10.5"/>'
+  };
+  function icon(n, cls) {
+    return '<svg width="18" height="18" class="ri-i ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + '</svg>';
+  }
+
+  var STEPS = [
+    { k: 1, t: 'In AIMS', i: 'invoice' }, { k: 2, t: 'SRN raised', i: 'clock' }, { k: 3, t: 'Approved', i: 'shield' },
+    { k: 4, t: 'LedgerTrace', i: 'send' }, { k: 5, t: 'Paid', i: 'wallet' }];
+  var PAGE = 100;
+
+  /* =============================================================== mount */
+  function mount(el, cfg) {
+    cfg = cfg || {};
+    var base = String(cfg.base || '').replace(/\/$/, ''), app = cfg.app || 'this application';
+    var dead = false, M = null, masterError = '', ROWS = [], TOTAL = 0, listState = 'load', listError = '';
+    var filter = '', query = '', searchTimer = null, listSeq = 0;
+    var F = null, FILES = [], POS = [], posState = '', posSeq = 0, busy = false, opener = null;
+
+    el.innerHTML = '<div class="rinv"><div class="ri-view"></div><div class="ri-layer"></div>'
+      + '<div class="ri-toasts" role="status" aria-live="polite"></div></div>';
+    var box = el.firstChild, view = box.querySelector('.ri-view'), layer = box.querySelector('.ri-layer'),
+      toasts = box.querySelector('.ri-toasts');
+    if (cfg.accent) box.style.setProperty('--ri-accent', cfg.accent);
+    function q(s) { return view.querySelector(s); }
+    function f(name) { return view.querySelector('[data-f="' + name + '"]'); }
+
+    /* the host page may be dark: follow whatever is painted behind the module */
+    function theme() {
+      for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+        var c = (getComputedStyle(n).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+        if (c.length >= 3 && (c.length < 4 || c[3] > 0.5)) {
+          box.classList.toggle('ri-dark', (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 < 110); return;
+        }
+      }
+      box.classList.remove('ri-dark');
+    }
+    theme();
+    var watch = new MutationObserver(function () { setTimeout(theme, 60); setTimeout(theme, 450); });
+    [document.documentElement, document.body].forEach(function (n) {
+      watch.observe(n, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-bs-theme', 'data-mode', 'style'] }); });
+
+    /* ------------------------------------------------------------ server */
+    function words(status, body) {
+      if (body && body.error) return body.error;
+      if (body && body.message && status === 422) return body.message;
+      if (status === 401 || status === 419) return 'Your session has ended. Sign in again, then retry';
+      if (status === 403) return 'Your account does not have access to this';
+      if (status === 413) return 'The files are larger than this server accepts. Attach smaller files';
+      return status ? 'The server answered with an error (HTTP ' + status + ')' : 'The server could not be reached. Check your connection';
+    }
+    function headers() { return Object.assign({ Accept: 'application/json' }, (cfg.headers && cfg.headers()) || {}); }
+    /* the host may need to renew the sign-in first */
+    function ready() { return Promise.resolve(cfg.ready && cfg.ready()).catch(function () {}); }
+    function get(path, params) {
+      var qs = Object.keys(params || {}).filter(function (k) { return params[k] !== '' && params[k] != null; })
+        .map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+      return ready().then(function () { return fetch(base + '/' + path + (qs ? '?' + qs : ''), { headers: headers(), credentials: 'same-origin' }); })
+        .catch(function () { throw new Error(words(0)); })
+        .then(function (r) {
+          return r.json().catch(function () { return null; }).then(function (b) {
+            if (!r.ok || !b || b.ok === false) throw new Error(words(r.ok && !b ? 500 : r.status, b));
+            return b;
+          });
+        });
+    }
+
+    function toast(text, tone) {
+      if (dead) return;
+      var t = document.createElement('div');
+      t.className = 'ri-toast ' + (tone || 'info');
+      t.innerHTML = icon(tone === 'fail' ? 'alert' : tone === 'pass' ? 'check' : 'info') + '<span>' + esc(text) + '</span>';
+      toasts.appendChild(t);
+      setTimeout(function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 260); }, 5200);
+    }
+
+    /* ------------------------------------------------------------ layers */
+    function openLayer(html, cls) {
+      opener = opener || document.activeElement;
+      layer.innerHTML = '<div class="ri-shade ' + cls + '">' + html + '</div>';
+      layer.firstChild.addEventListener('mousedown', function (e) { if (e.target === this) closeLayer(); });
+      var first = layer.querySelector('[data-first]') || layer.querySelector('button');
+      if (first) first.focus();
+    }
+    function closeLayer() {
+      var url = layer.getAttribute('data-url'); if (url) { URL.revokeObjectURL(url); layer.removeAttribute('data-url'); }
+      layer.innerHTML = '';
+      if (opener && opener.focus && document.contains(opener)) opener.focus();
+      opener = null;
+    }
+    function onKey(e) {
+      if (!layer.firstChild) return;
+      if (e.key === 'Escape') { e.stopPropagation(); closeLayer(); return; }
+      if (e.key !== 'Tab') return;
+      var can = layer.querySelectorAll('button:not([disabled]),a[href],iframe'); if (!can.length) return;
+      var a = can[0], z = can[can.length - 1];
+      if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+      else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+    }
+    document.addEventListener('keydown', onKey, true);
+    function alertBox(title, body, tone) {
+      openLayer('<div class="ri-dialog ' + (tone || 'fail') + '" role="alertdialog" aria-modal="true" aria-label="' + esc(title) + '">'
+        + '<div class="ri-dialog-i">' + icon('alert') + '</div><h3>' + esc(title) + '</h3><div class="ri-dialog-b">' + body + '</div>'
+        + '<button type="button" class="ri-btn primary" data-act="close" data-first>OK</button></div>', 'center');
+    }
+
+    /* ============================================================== list */
+    function loadList(more) {
+      var seq = ++listSeq;
+      if (!more) { listState = 'load'; drawRows(); }
+      return get('list', { offset: more ? ROWS.length : 0, limit: PAGE, q: query }).then(function (b) {
+        if (dead || seq !== listSeq) return;
+        ROWS = more ? ROWS.concat(b.rows || []) : (b.rows || []);
+        TOTAL = b.total || ROWS.length; listState = 'ok'; drawRows();
+      }).catch(function (err) {
+        if (dead || seq !== listSeq) return;
+        if (more) { toast(err.message, 'fail'); drawRows(); return; }
+        listState = 'fail'; listError = err.message; drawRows();
+      });
+    }
+    function chip(r) {
+      return '<span class="ri-chip ' + esc(r.tone || 'neutral') + '"><i></i>' + esc(r.stage || r.status) + '</span>';
+    }
+    function track(r) {
+      var bad = r.step === 0;
+      return '<span class="ri-track' + (bad ? ' bad' : '') + '" title="' + (bad ? 'Rejected' : 'Step ' + r.step + ' of 5') + '">'
+        + STEPS.map(function (s) { return '<b class="' + (bad ? '' : r.step > s.k || r.step === 5 ? 'on' : r.step === s.k ? 'on now' : '') + '"></b>'; }).join('') + '</span>';
+    }
+    function showList() {
+      F = null;
+      view.innerHTML = '<header class="ri-head"><div class="ri-logo">' + icon('invoice') + '<span>' + icon('send') + '</span></div>'
+        + '<div class="ri-head-t"><h1>Register invoice</h1><p>Invoices registered in ' + esc(app)
+        + ' go to AIMS, where procurement approves them and sends them for payment.</p></div>'
+        + '<div class="ri-head-a"><button type="button" class="ri-btn" data-act="reload" title="Get the latest status">' + icon('refresh') + '<span>Refresh</span></button>'
+        + (cfg.canSubmit === false ? '' : '<button type="button" class="ri-btn primary" data-act="new">' + icon('plus') + '<span>New invoice</span></button>') + '</div></header>'
+        + '<div class="ri-bar"><div class="ri-tabs" role="group" aria-label="Filter by stage"></div>'
+        + '<label class="ri-search">' + icon('search') + '<input type="search" data-act="search" aria-label="Search invoices" placeholder="Invoice, provider, PO or SO number" value="' + esc(query) + '"></label></div>'
+        + '<div class="ri-list"></div>';
+      drawRows();
+    }
+    function drawRows() {
+      var list = q('.ri-list'), tabs = q('.ri-tabs'); if (!list) return;
+      var count = {}; ROWS.forEach(function (r) { count[r.step] = (count[r.step] || 0) + 1; });
+      tabs.innerHTML = [['', 'All', ROWS.length]].concat(STEPS.map(function (s) { return [s.k, s.t, count[s.k] || 0]; }), [[0, 'Rejected', count[0] || 0]])
+        .map(function (t) {
+          return '<button type="button" data-tab="' + t[0] + '" class="' + (String(filter) === String(t[0]) ? 'on' : '') + '" aria-pressed="' + (String(filter) === String(t[0])) + '">'
+            + esc(t[1]) + '<em>' + t[2] + '</em></button>'; }).join('');
+      if (listState === 'load') {
+        list.innerHTML = '<div class="ri-card ri-skel" aria-label="Loading">' + new Array(7).join('<div><i></i><i></i><i></i><i></i></div>') + '</div>'; return;
+      }
+      if (listState === 'fail') {
+        list.innerHTML = '<div class="ri-card ri-empty fail">' + icon('alert') + '<h3>The list could not be loaded</h3><p>' + esc(listError)
+          + '.</p><button type="button" class="ri-btn" data-act="reload">' + icon('refresh') + '<span>Try again</span></button></div>'; return;
+      }
+      var rows = ROWS.filter(function (r) { return filter === '' || String(r.step) === String(filter); });
+      if (!rows.length) {
+        var none = !ROWS.length && !query;
+        list.innerHTML = '<div class="ri-card ri-empty">' + icon('invoice') + '<h3>' + (none ? 'No invoices registered yet' : 'Nothing matches') + '</h3><p>'
+          + (none ? 'Register the first one and follow it here until it is paid.' : 'Try another stage or search.') + '</p>'
+          + (none && cfg.canSubmit !== false ? '<button type="button" class="ri-btn primary" data-act="new">' + icon('plus') + '<span>New invoice</span></button>' : '') + '</div>'; return;
+      }
+      list.innerHTML = '<div class="ri-card ri-wrap"><table class="ri-table"><thead><tr><th>Invoice</th><th>Provider</th><th>Purchase order</th>'
+        + '<th class="n">Amount</th><th>For</th><th>Created</th><th>AIMS number</th><th>Status</th><th><span class="ri-sr">Open</span></th></tr></thead><tbody>'
+        + rows.map(function (r, i) {
+          var clip = (r.docs || [])[0];
+          return '<tr style="--d:' + Math.min(i, 14) * 28 + 'ms" data-row="' + esc(r.no) + '">'
+            + '<td data-l="Invoice"><strong>' + esc(r.invNo || '\u2014') + '</strong>' + (clip ? '<button type="button" class="ri-clip" data-file="' + esc(clip.key) + '" data-name="' + esc(clip.name)
+              + '" title="Open ' + esc(clip.name) + '" aria-label="Open ' + esc(clip.name) + '">' + icon('clip') + (r.docs.length > 1 ? r.docs.length : '') + '</button>' : '')
+              + '<small>' + fmtD(r.invDate) + '</small></td>'
+            + '<td data-l="Provider"><strong>' + esc(r.provider) + '</strong><small>' + esc([r.head, r.itemName].filter(Boolean).join(' \u00b7 ')) + '</small></td>'
+            + '<td data-l="Purchase order">' + (r.po ? '<span class="ri-mono">' + esc(r.po) + '</span>' : '<span class="ri-dim">\u2014</span>') + '</td>'
+            + '<td data-l="Amount" class="n"><strong>' + inr(r.net) + '</strong><small>' + (r.tax ? 'incl. ' + inr(r.tax) + ' GST' : 'no GST') + '</small></td>'
+            + '<td data-l="For">' + esc(r.scope === 'Branch' ? r.branch || '\u2014' : 'Company-wide') + '<small>' + esc(r.dept || '') + '</small></td>'
+            + '<td data-l="Created">' + fmtD(r.createdAt) + ' <span class="ri-dim">' + fmtT(r.createdAt) + '</span><small>' + esc(r.by) + '</small></td>'
+            + '<td data-l="AIMS number"><span class="ri-mono">' + esc(r.no) + '</span><small class="ri-mono">' + esc(r.srn ? r.srn.no : '') + '</small></td>'
+            + '<td data-l="Status">' + chip(r) + track(r) + (r.reason ? '<small class="ri-why">' + esc(r.reason) + '</small>' : '') + '</td>'
+            + '<td class="ri-open"><button type="button" class="ri-icon" data-open="' + esc(r.no) + '" title="Details" aria-label="Details of invoice ' + esc(r.invNo) + '">' + icon('eye') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div>'
+        + '<div class="ri-foot"><span>' + rows.length + ' shown' + (TOTAL > ROWS.length ? ', ' + ROWS.length + ' of ' + TOTAL + ' loaded' : '') + '</span>'
+        + (TOTAL > ROWS.length ? '<button type="button" class="ri-btn" data-act="more">Load more</button>' : '') + '</div>';
+    }
+
+    /* ----------------------------------------------------------- details */
+    function openRow(no) {
+      var r = ROWS.filter(function (x) { return x.no === no; })[0]; if (!r) return;
+      var lt = r.lt || {}, srn = r.srn || {}, bad = r.step === 0;
+      var at = [
+        ['Registered in ' + app, fmtD(r.createdAt) + ' ' + fmtT(r.createdAt) + ' \u00b7 ' + r.by + ' \u00b7 ' + r.no],
+        ['SRN raised', srn.no ? srn.no : 'Procurement raises it from the AIMS service order list'],
+        ['Approved by procurement', r.step >= 3 ? 'Booked in AIMS' : 'One approval in AIMS'],
+        ['In LedgerTrace', lt.invoice ? lt.invoice + (lt.stage_name || lt.payment_status ? ' \u00b7 ' + (lt.stage_name || lt.payment_status) : '') : 'Sent by procurement after approval'],
+        ['Paid', lt.paid ? [fmtD(lt.paid_date), lt.utr || lt.txn_id ? 'UTR ' + (lt.utr || lt.txn_id) : ''].filter(Boolean).join(' \u00b7 ') : 'Paid from LedgerTrace']];
+      var rows = [['Invoice date', fmtD(r.invDate)], ['Payment due', fmtD(r.dueDate)], ['Billing period', r.period], ['Purchase order', r.po],
+        ['Expense head', r.head], ['Item', r.itemName], ['Service in AIMS', r.service], ['Department', r.dept],
+        ['For', r.scope === 'Branch' ? r.branch : 'Company-wide'], ['Delivery / service location', r.deliveryLoc], ['GSTIN', r.gstin],
+        ['GL account', r.glCode], ['SAC code', r.sac], ['Note', r.note]].filter(function (x) { return x[1] && x[1] !== '\u2014'; });
+      openLayer('<aside class="ri-drawer" role="dialog" aria-modal="true" aria-label="Invoice ' + esc(r.invNo) + '"><header><div><small>' + esc(r.provider) + '</small><h2>' + esc(r.invNo || r.no) + '</h2></div>'
+        + '<button type="button" class="ri-icon" data-act="close" data-first aria-label="Close">' + icon('x') + '</button></header><div class="ri-drawer-b">'
+        + '<div class="ri-total"><div><small>Invoice total</small><b>' + inr(r.net) + '</b></div><div><small>GST</small>' + inr(r.tax) + '</div><div><small>TDS</small>' + inr(r.tds) + '</div><div><small>Payable</small>' + inr(r.payable) + '</div></div>'
+        + '<div class="ri-now">' + chip(r) + (r.reason ? '<p>' + esc(r.reason) + '</p>' : '') + (r.ltError ? '<p>' + esc(r.ltError) + '</p>' : '') + '</div>'
+        + '<ol class="ri-time">' + STEPS.map(function (s, i) {
+          var st = bad ? (i === 0 ? 'done' : 'off') : r.step > s.k || r.step === 5 ? 'done' : r.step === s.k ? 'done last' : 'off';
+          return '<li class="' + st + '" style="--d:' + i * 70 + 'ms"><span>' + icon(st === 'off' ? s.i : 'check') + '</span><div><b>' + esc(at[i][0]) + '</b><small>' + esc(at[i][1]) + '</small></div></li>';
+        }).join('') + (bad ? '<li class="fail"><span>' + icon('x') + '</span><div><b>Rejected</b><small>' + esc(r.reason || (lt.rejected && lt.rejected.reason) || 'No reason given') + '</small></div></li>' : '') + '</ol>'
+        + '<h4>Files</h4><div class="ri-docs">' + ((r.docs || []).map(function (d) {
+          return '<button type="button" data-file="' + esc(d.key) + '" data-name="' + esc(d.name) + '">' + icon('clip') + '<span>' + esc(d.name) + '</span><small>' + esc(d.size) + '</small></button>'; }).join('') || '<p class="ri-dim">No files</p>') + '</div>'
+        + '<h4>Details</h4><dl>' + rows.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl></div></aside>', 'side');
+    }
+    function openFile(key, name) {
+      var wasOpen = !!layer.firstChild;
+      if (!wasOpen) opener = document.activeElement;
+      openLayer('<div class="ri-viewer" role="dialog" aria-modal="true" aria-label="' + esc(name) + '"><header><b>' + esc(name) + '</b><span></span>'
+        + '<button type="button" class="ri-icon" data-act="close" data-first aria-label="Close">' + icon('x') + '</button></header><div class="ri-viewer-b"><span class="ri-spin"></span></div></div>', 'center');
+      var body = layer.querySelector('.ri-viewer-b'), slot = layer.querySelector('header span');
+      ready().then(function () { return fetch(base + '/file?key=' + encodeURIComponent(key), { headers: Object.assign(headers(), { Accept: '*/*' }), credentials: 'same-origin' }); })
+        .then(function (r) {
+          if (!r.ok) return r.json().catch(function () { return null; }).then(function (b) { throw new Error(words(r.status, b)); });
+          return r.blob();
+        }).then(function (blob) {
+          if (dead || !document.contains(body)) return;
+          var url = URL.createObjectURL(blob); layer.setAttribute('data-url', url);
+          body.innerHTML = /^image\//.test(blob.type) ? '<img alt="' + esc(name) + '">' : '<iframe title="' + esc(name) + '"></iframe>';
+          body.firstChild.src = url;
+          slot.innerHTML = '<a class="ri-btn" download="' + esc(name) + '" href="' + url + '">Download</a>';
+        }).catch(function (err) {
+          if (document.contains(body)) body.innerHTML = '<div class="ri-empty fail">' + icon('alert') + '<h3>The file could not be opened</h3><p>' + esc(err.message || words(0)) + '.</p></div>';
+        });
+    }
+
+    /* ============================================================== form */
+    function blankForm() {
+      return { id: newId(), mode: '', svc: null, provider: '', po: '', touched: {}, v: {
+        invNo: '', invDate: '', dueDate: '', note: '', periodFrom: today(), periodTo: '', qty: '1', amount: '', tax: '',
+        type: 'Bill', head: '', itemName: '', dept: '', scope: 'Branch', branch: '', deliveryLoc: '', payMode: 'Arrears', payDays: '0',
+        cycle: 'Monthly', cycleN: '1', stdQty: '1', stdRate: '', stdTaxPct: '0', escPct: '', escNext: '', escEvery: '12',
+        glCode: '', sac: '', gstin: '', tdsRate: '0', tdsSection: '', taxType: 'No GST' } };
+    }
+    function opts(list, cur, blank) {
+      return (blank ? '<option value="">' + esc(blank) + '</option>' : '') + (list || []).map(function (o) {
+        var v = Array.isArray(o) ? o[0] : o, t = Array.isArray(o) ? o[1] : o;
+        return '<option value="' + esc(v) + '"' + (String(v) === String(cur) ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('');
+    }
+    /* one field: {n: name, l: label, t: type, o: options, b: blank option, req, w: width, h: hint, p: placeholder, max, mode} */
+    function field(o) {
+      var id = 'ri-' + o.n, v = F.v[o.n] == null ? '' : F.v[o.n];
+      var c = o.o ? '<select id="' + id + '" data-f="' + o.n + '">' + opts(o.o, v, o.b) + '</select>'
+        : '<input id="' + id + '" data-f="' + o.n + '" type="' + (o.t || 'text') + '" value="' + esc(v) + '"' + (o.p ? ' placeholder="' + esc(o.p) + '"' : '')
+          + (o.max ? ' maxlength="' + o.max + '"' : '') + (o.mode ? ' inputmode="' + o.mode + '"' : '') + (o.top ? ' max="' + o.top + '"' : '') + ' autocomplete="off">';
+      return '<div class="ri-field' + (o.w ? ' w' + o.w : '') + (o.c ? ' ' + o.c : '') + '" data-field="' + o.n + '"><label for="' + id + '">' + esc(o.l) + (o.req ? ' <em aria-hidden="true">*</em>' : '') + '</label>'
+        + (o.pre ? '<div class="ri-pre"><span>' + o.pre + '</span>' + c + '</div>' : c) + (o.h ? '<small>' + esc(o.h) + '</small>' : '') + '</div>';
+    }
+    function section(i, title, sub, body, cls) {
+      return '<section class="ri-card ri-sec ' + (cls || '') + '"><header><span class="ri-badge">' + icon(i) + '</span><div><h2>' + title + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div></header><div class="ri-sec-b">' + body + '</div></section>';
+    }
+    function showForm() {
+      F = blankForm(); FILES = []; POS = []; posState = ''; busy = false;
+      view.innerHTML = '<header class="ri-head form"><button type="button" class="ri-icon" data-act="list" aria-label="Back to the list">' + icon('back') + '</button>'
+        + '<div class="ri-head-t"><h1>New invoice</h1><p>Fields marked <em>*</em> are required.</p></div></header><div class="ri-body"></div>';
+      window.scrollTo && el.scrollIntoView({ block: 'start' });
+      if (M) return drawForm();
+      q('.ri-body').innerHTML = '<div class="ri-card ri-empty"><span class="ri-spin"></span><h3>Getting providers from AIMS</h3></div>';
+      get('masters').then(function (b) { M = b; if (!dead && F) drawForm(); }).catch(function (err) {
+        if (dead || !F) return;
+        q('.ri-body').innerHTML = '<div class="ri-card ri-empty fail">' + icon('alert') + '<h3>Providers could not be loaded from AIMS</h3><p>' + esc(err.message)
+          + '.</p><button type="button" class="ri-btn" data-act="new">' + icon('refresh') + '<span>Try again</span></button></div>';
+      });
+    }
+    function drawForm() {
+      var lim = M.limits || {};
+      q('.ri-body').innerHTML = '<form class="ri-form" novalidate><div class="ri-main">'
+        + section('building', 'Provider', 'Active, approved vendors in AIMS',
+          '<div class="ri-grid"><div class="ri-field w2" data-field="provider"><label for="ri-provider">Provider <em aria-hidden="true">*</em></label>'
+          + '<div class="ri-combo"><input id="ri-provider" data-f="provider" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="ri-provider-list" autocomplete="off" placeholder="Type a name or GSTIN">'
+          + icon('down') + '<ul id="ri-provider-list" role="listbox" hidden></ul></div></div>'
+          + '<div class="ri-field w2" data-field="svc"><label for="ri-svc">Service <em aria-hidden="true">*</em></label><select id="ri-svc" data-f="svc" disabled><option value="">Choose a provider first</option></select></div></div>'
+          + '<div class="ri-slot" data-slot="svc"></div>', 'top')
+        + '<div data-slot="powrap" hidden>' + section('cart', 'Purchase order', 'This provider\u2019s orders with a balance left. Optional', '<div data-slot="po"></div>') + '</div>'
+        + '<div data-slot="rest" hidden></div></div>'
+        + '<aside class="ri-side"><div class="ri-card ri-sum"><h2>Summary</h2><dl></dl><div class="ri-need"></div>'
+        + '<button type="submit" class="ri-btn primary big" disabled>' + icon('send') + '<span>Register invoice</span><i class="ri-prog"></i></button>'
+        + '<p class="ri-fine">It goes to the AIMS service order list. Files are kept in the ' + esc(app) + ' folder.</p></div></aside></form>';
+      F.lim = { files: lim.files || 5, bytes: lim.bytes || 5242880, types: lim.types || ['pdf', 'jpg', 'jpeg', 'png'] };
+      combo(); recalc(); f('provider').focus({ preventScroll: true });
+    }
+
+    /* the provider box: type to filter, arrows and Enter to choose */
+    function combo() {
+      var input = f('provider'), list = q('#ri-provider-list'), hits = [], at = -1;
+      function draw() {
+        var t = input.value.trim().toLowerCase();
+        if (F.provider && input.value === F.provider) t = '';
+        hits = (M.providers || []).filter(function (p) { return !t || (p.name + ' ' + (p.gstin || '')).toLowerCase().indexOf(t) >= 0; }).slice(0, 60);
+        list.innerHTML = hits.map(function (p, i) {
+          return '<li role="option" id="ri-p' + i + '" data-i="' + i + '" class="' + (i === at ? 'on' : '') + '" aria-selected="' + (i === at) + '"><span>' + esc(p.name) + '</span><small>' + esc(p.gstin || 'No GSTIN') + '</small></li>'; }).join('')
+          || '<li class="none">No vendor in AIMS matches. It must be active and approved there.</li>';
+      }
+      function open() { at = -1; draw(); list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+      function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
+      function pick(p) { input.value = p.name; close(); if (p.name !== F.provider) setProvider(p); }
+      input.addEventListener('focus', open);
+      input.addEventListener('click', function () { if (list.hidden) open(); });
+      input.addEventListener('input', open);
+      input.addEventListener('blur', function () { setTimeout(function () {
+        close();
+        if (!F || input.value === F.provider) return;
+        var same = (M.providers || []).filter(function (p) { return p.name.toLowerCase() === input.value.trim().toLowerCase(); })[0];
+        if (same) pick(same); else input.value = F.provider;
+      }, 140); });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); if (list.hidden) open(); if (!hits.length) return;
+          at = (at + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; draw();
+          input.setAttribute('aria-activedescendant', 'ri-p' + at);
+          var li = list.children[at]; if (li && li.scrollIntoView) li.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden && hits.length) pick(hits[at < 0 ? 0 : at]); }
+        else if (e.key === 'Escape') close();
+      });
+      list.addEventListener('mousedown', function (e) {
+        var li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(hits[+li.getAttribute('data-i')]); } });
+    }
+    function setProvider(p) {
+      F.provider = p.name; F.gst = p; F.v.gstin = p.gstin || ''; F.po = ''; F.svc = null; F.mode = ''; bad('provider', false);
+      var mine = (M.services || []).filter(function (s) { return s.provider === p.name; }), sel = f('svc');
+      sel.disabled = false;
+      sel.innerHTML = (mine.length ? '<option value="">Choose the service this invoice is for</option>' : '')
+        + mine.map(function (s) { return '<option value="' + esc(s.no) + '">' + esc((s.itemName || s.head) + ' \u00b7 ' + (s.scope === 'Branch' ? s.branch : 'Company-wide') + ' \u00b7 ' + s.cycleLabel + ' \u00b7 ' + s.no) + '</option>'; }).join('')
+        + '<option value="__new">Something else: a new service</option>';
+      sel.value = mine.length ? '' : '__new';
+      q('[data-slot="powrap"]').hidden = false;
+      loadPos(); setService();
+    }
+    function loadPos() {
+      var seq = ++posSeq; POS = []; posState = 'load'; drawPo();
+      get('pos', { provider: F.provider }).then(function (b) {
+        if (dead || !F || seq !== posSeq) return;
+        POS = b.pos || []; posState = 'ok';
+        if (F.po && !po()) F.po = '';
+        drawPo(); recalc();
+      }).catch(function (err) { if (dead || !F || seq !== posSeq) return; posState = 'fail:' + err.message; drawPo(); });
+    }
+    function po() { return POS.filter(function (p) { return p.no === F.po; })[0] || null; }
+    function drawPo() {
+      var s = q('[data-slot="po"]'); if (!s) return;
+      if (posState === 'load') { s.innerHTML = '<div class="ri-line"><span class="ri-spin"></span>Looking for this provider\u2019s purchase orders</div>'; return; }
+      if (posState.indexOf('fail') === 0) {
+        s.innerHTML = '<div class="ri-note fail">' + icon('alert') + '<div>Purchase orders could not be loaded. ' + esc(posState.slice(5)) + '. <button type="button" class="ri-a" data-act="pos">Try again</button></div></div>'; return; }
+      if (!POS.length) { s.innerHTML = '<div class="ri-line">' + icon('info') + 'This provider has no purchase order with a balance left. You can go on without one.</div>'; return; }
+      s.innerHTML = '<div class="ri-field"><label for="ri-po">Purchase order <span class="ri-opt">optional</span></label><select id="ri-po" data-f="po">'
+        + opts(POS.map(function (p) { return [p.no, p.no + ' \u00b7 ' + inr(p.balance) + ' left of ' + inr(p.value) + (p.date ? ' \u00b7 ' + fmtD(p.date) : '')]; }), F.po, 'No purchase order') + '</select></div><div data-slot="meter"></div>';
+      drawMeter();
+    }
+    function drawMeter() {
+      var s = q('[data-slot="meter"]'); if (!s) return;
+      var p = po(); if (!p) { s.innerHTML = ''; return; }
+      if (s.getAttribute('data-for') !== p.no || !s.firstChild) {
+        s.setAttribute('data-for', p.no);
+        s.innerHTML = '<div class="ri-meter"><div class="ri-meter-n"><div><small>Order value</small><b>' + inr(p.value) + '</b></div><div><small>Already invoiced</small><b>' + inr(p.used) + '</b></div>'
+          + '<div><small>This invoice</small><b data-m="this"></b></div><div><small>Left after</small><b data-m="left"></b></div></div>'
+          + '<div class="ri-meter-b" role="img" data-m="bar"><i class="used"></i><i class="this"></i></div>'
+          + (p.items && p.items.length ? '<p>' + esc(p.items.join(', ')) + (p.lines > p.items.length ? ' and ' + (p.lines - p.items.length) + ' more' : '') + '</p>' : '')
+          + '<div class="ri-over" role="alert"></div></div>';
+        void s.offsetWidth;                                  /* so the bar grows from zero */
+      }
+      var net = money().net, left = r2(p.balance - net), over = net > p.balance + 0.5, m = s.firstChild;
+      m.classList.toggle('over', over);
+      s.querySelector('[data-m="this"]').textContent = inr(net);
+      s.querySelector('[data-m="left"]').textContent = over ? '\u2212' + inr(-left) : inr(Math.max(0, left));
+      var u = Math.min(100, p.used / p.value * 100);
+      s.querySelector('.used').style.width = u + '%';
+      s.querySelector('.this').style.width = Math.min(100 - u, net / p.value * 100) + '%';
+      s.querySelector('[data-m="bar"]').setAttribute('aria-label', inr(p.used + net) + ' of ' + inr(p.value) + ' used');
+      var a = s.querySelector('.ri-over'), text = over ? 'This invoice is ' + inr(net) + ' but only ' + inr(p.balance) + ' is left on ' + p.no + '. Lower the amount or choose another order.' : '';
+      if (a.textContent !== text) a.innerHTML = text ? icon('alert') + '<span>' + esc(text) + '</span>' : '';
+    }
+
+    function setService() {
+      var v = f('svc').value, old = F.mode, rest = q('[data-slot="rest"]');
+      F.svc = (M.services || []).filter(function (s) { return s.no === v; })[0] || null;
+      F.mode = F.svc ? 'svc' : v === '__new' ? 'new' : ''; bad('svc', false);
+      ['periodTo', 'dueDate'].forEach(function (k) { delete F.touched[k]; });
+      if (F.svc) {
+        var s = F.svc;
+        Object.assign(F.v, { periodFrom: s.periodFrom || today(), periodTo: s.periodTo || '', dueDate: s.dueDate || '', qty: String(s.stdQty || 1), amount: String(s.amount || ''), tax: String(s.tax || 0) });
+        q('[data-slot="svc"]').innerHTML = '<div class="ri-facts">' + icon('link') + [['Head', s.head], ['For', (s.scope === 'Branch' ? s.branch : 'Company-wide') + (s.dept ? ' \u00b7 ' + s.dept : '')], ['Location', s.deliveryLoc], ['Cycle', s.cycleLabel],
+          ['Terms', s.payMode + (s.payDays ? ' + ' + s.payDays + ' days' : '')], ['TDS', s.tdsRate ? s.tdsRate + '%' + (s.tdsSection ? ' \u00b7 ' + s.tdsSection : '') : 'Nil'], ['GL', s.glCode], ['SAC', s.sac], ['Last order', s.lastSO]]
+          .filter(function (x) { return x[1]; }).map(function (x) { return '<span><small>' + x[0] + '</small>' + esc(x[1]) + '</span>'; }).join('') + '</div>'
+          + (s.rise ? '<div class="ri-note">' + icon('trend') + '<div>The agreed rise of ' + esc(s.rise.pct) + '% falls due by this period: ' + inr(s.rise.from) + ' becomes ' + inr(s.rise.to) + '.</div></div>' : '');
+      } else {
+        q('[data-slot="svc"]').innerHTML = F.mode === 'new' ? '<div class="ri-note">' + icon('info') + '<div>AIMS will add this service to its catalogue, ready to choose next time.</div></div>' : '';
+      }
+      rest.hidden = !F.mode;
+      if (!F.mode) { rest.innerHTML = ''; recalc(); return; }
+      if (old !== F.mode) F.v.periodTo = F.svc ? F.v.periodTo : '';
+      drawRest(); recalc();
+    }
+    function branches() { return uniq(M.branches || []); }
+    function places() {
+      var b = F.v.branch, st = M.stores || [];
+      var own = st.filter(function (s) { return b && s.branch === b; }), central = st.filter(function (s) { return s.type === 'CENTRAL' && own.indexOf(s) < 0; });
+      return own.concat(central, st.filter(function (s) { return own.indexOf(s) < 0 && central.indexOf(s) < 0; }))
+        .map(function (s) { return [s.name, s.name + (s.branch ? ' \u00b7 ' + s.branch : '')]; });
+    }
+    function drawRest() {
+      var O = M.options || {}, isNew = F.mode === 'new', h = '';
+      if (isNew) h += section('tool', 'What it is for', '', '<div class="ri-grid">'
+        + field({ n: 'head', l: 'Expense head', req: 1, o: (M.heads || []).map(function (x) { return x.name; }), b: 'Choose' })
+        + field({ n: 'itemName', l: 'Item name', p: 'What this one is', max: 60 })
+        + field({ n: 'type', l: 'Type', o: O.serviceTypes || ['Bill'] })
+        + field({ n: 'dept', l: 'Department', o: M.depts, b: 'Choose' })
+        + field({ n: 'scope', l: 'Scope', o: [['Branch', 'One branch'], ['Company', 'Company-wide']] })
+        + field({ n: 'branch', l: 'Branch', req: 1, o: branches(), b: 'Choose' })
+        + field({ n: 'deliveryLoc', l: 'Delivery / service location', w: 2, o: places(), b: 'Choose' }) + '</div>');
+      h += section('invoice', 'Invoice', '', '<div class="ri-grid">'
+        + field({ n: 'invNo', l: 'Invoice number', req: 1, max: 60, p: 'As printed on the bill' })
+        + field({ n: 'invDate', l: 'Invoice date', req: 1, t: 'date', top: today() })
+        + (isNew
+          ? field({ n: 'stdQty', l: 'Quantity', req: 1, mode: 'decimal' }) + field({ n: 'stdRate', l: 'Unit price', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'stdTaxPct', l: 'GST %', mode: 'decimal' })
+            + field({ n: 'cycle', l: 'Billing cycle', o: O.cycles || ['Monthly'] }) + field({ n: 'cycleN', l: 'Months in a cycle', mode: 'numeric', c: 'cyc' })
+          : field({ n: 'amount', l: 'Amount before GST', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'tax', l: 'GST amount', mode: 'decimal', pre: '\u20b9' }) + field({ n: 'qty', l: 'Quantity', mode: 'decimal' }))
+        + field({ n: 'periodFrom', l: 'Period from', req: 1, t: 'date' }) + field({ n: 'periodTo', l: 'Period to', t: 'date' })
+        + field({ n: 'dueDate', l: 'Payment due', t: 'date', h: 'From the terms. Change it if the bill says otherwise.' })
+        + field({ n: 'note', l: 'Note', w: 2, max: 300 }) + '</div>');
+      if (isNew) h += '<details class="ri-card ri-more"><summary><span class="ri-badge">' + icon('percent') + '</span><div><h2>Terms, tax and escalation</h2><p>Filled from the expense head. Open to change.</p></div>' + icon('down', 'turn') + '</summary><div class="ri-sec-b"><div class="ri-grid">'
+        + field({ n: 'payMode', l: 'Paid', o: O.payModes || ['Arrears'], h: 'Advance: due from the period start. Arrears: from its end.' }) + field({ n: 'payDays', l: 'Credit days', mode: 'numeric' })
+        + field({ n: 'glCode', l: 'GL account' }) + field({ n: 'sac', l: 'SAC code' })
+        + field({ n: 'gstin', l: 'Provider GSTIN', max: 15 }) + field({ n: 'taxType', l: 'Tax treatment', o: O.taxTypes || ['No GST'] })
+        + field({ n: 'tdsRate', l: 'TDS %', mode: 'decimal' }) + field({ n: 'tdsSection', l: 'TDS section', o: O.tdsSections, b: 'None set' })
+        + field({ n: 'escPct', l: 'Agreed increase %', mode: 'decimal' }) + field({ n: 'escNext', l: 'First increase on', t: 'date' }) + field({ n: 'escEvery', l: 'Repeats every', o: O.escEvery || [['12', '12 months']] })
+        + '</div></div></details>';
+      h += section('clip', 'Invoice file <em>*</em>', 'PDF, JPG or PNG. Up to ' + F.lim.files + ' files, ' + Math.floor(F.lim.bytes / 1048576) + ' MB each',
+        '<div class="ri-field" data-field="files"><label class="ri-drop">' + icon('upload') + '<b>Drop the invoice here</b><span>or choose files</span>'
+        + '<input type="file" multiple accept=".' + F.lim.types.join(',.') + '" aria-label="Invoice files"></label></div><ul class="ri-files"></ul>');
+      q('[data-slot="rest"]').innerHTML = h;
+      var drop = q('.ri-drop'), over = 0;
+      drop.addEventListener('dragenter', function (e) { e.preventDefault(); over++; drop.classList.add('over'); });
+      drop.addEventListener('dragover', function (e) { e.preventDefault(); });
+      drop.addEventListener('dragleave', function () { if (--over <= 0) { over = 0; drop.classList.remove('over'); } });
+      drop.addEventListener('drop', function (e) { e.preventDefault(); over = 0; drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
+      drop.querySelector('input').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+      drawFiles(); sync();
+    }
+    /* what one field shows or allows because of another */
+    function sync() {
+      if (F.mode !== 'new') return;
+      q('[data-field="branch"]').hidden = F.v.scope !== 'Branch';
+      q('.cyc').hidden = F.v.cycle !== 'Custom';
+    }
+    function months() {
+      if (F.svc) return F.svc.months || 1;
+      return { Quarterly: 3, 'Half-Yearly': 6, Yearly: 12, Custom: Math.max(1, Math.floor(+F.v.cycleN || 1)) }[F.v.cycle] || 1;
+    }
+    function money() {
+      var v = F.v, a, t;
+      if (F.mode === 'svc') { a = r2(v.amount); t = r2(v.tax); }
+      else if (F.mode === 'new') { a = r2((+v.stdQty || 0) * (+v.stdRate || 0)); t = r2(a * (+v.stdTaxPct || 0) / 100); }
+      else { a = 0; t = 0; }
+      var tds = Math.round(a * (+(F.svc ? F.svc.tdsRate : v.tdsRate) || 0) / 100);
+      return { amount: a, tax: t, net: r2(a + t), tds: tds, payable: r2(a + t - tds) };
+    }
+    function put(n, val) { F.v[n] = val; var i = f(n); if (i && document.activeElement !== i) i.value = val; }
+    function recalc() {
+      if (F.mode) {
+        if (!F.touched.periodTo && F.v.periodFrom) put('periodTo', plusDays(addMonths(F.v.periodFrom, months()), -1));
+        var mode = F.svc ? F.svc.payMode : F.v.payMode, days = F.svc ? F.svc.payDays : F.v.payDays;
+        var from = mode === 'Advance' ? F.v.periodFrom : F.v.periodTo;
+        if (!F.touched.dueDate && from) put('dueDate', plusDays(from, days));
+      }
+      var m = money(), dl = q('.ri-sum dl'); if (!dl) return;
+      dl.innerHTML = [['Amount', inr(m.amount)], ['GST', inr(m.tax)], ['Invoice total', inr(m.net), 'tot'], ['TDS', m.tds ? '\u2212' + inr(m.tds) : inr(0)], ['Payable', inr(m.payable)], ['Due', F.mode ? fmtD(F.v.dueDate) : '\u2014']]
+        .map(function (x) { return '<div class="' + (x[2] || '') + '"><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('');
+      drawMeter(); drawNeed();
+    }
+    function over() { var p = po(); return !!p && money().net > p.balance + 0.5; }
+    /* [field, label, done]: what must be there before it can go */
+    function needs() {
+      var v = F.v, n = [['provider', 'Provider', F.provider], ['svc', 'Service', F.mode]];
+      if (F.mode === 'new') { n.push(['head', 'Expense head', v.head]); if (v.scope === 'Branch') n.push(['branch', 'Branch', v.branch]); }
+      n.push(['invNo', 'Invoice number', v.invNo.trim()], ['invDate', 'Invoice date', v.invDate && v.invDate <= today()],
+        [F.mode === 'new' ? 'stdRate' : 'amount', 'Amount', money().amount > 0], ['periodFrom', 'Period', v.periodFrom], ['files', 'Invoice file', FILES.length]);
+      return n;
+    }
+    function drawNeed() {
+      var list = needs(), left = list.filter(function (x) { return !x[2]; }).length, b = q('.ri-sum .big');
+      var box2 = q('.ri-need');
+      box2.innerHTML = list.map(function (x) { return '<span class="' + (x[2] ? 'on' : '') + '">' + icon(x[2] ? 'check' : 'info') + esc(x[1]) + '</span>'; }).join('');
+      b.disabled = busy || !F.mode;
+      b.classList.toggle('wait', left > 0 || over());
+    }
+    function bad(n, on) { var w = view.querySelector('[data-field="' + n + '"]'); if (w) { w.classList.toggle('bad', !!on); var i = w.querySelector('input,select'); if (i) i.setAttribute('aria-invalid', on ? 'true' : 'false'); } }
+
+    /* ------------------------------------------------------------- files */
+    function addFiles(list) {
+      Array.prototype.forEach.call(list || [], function (x) {
+        var ext = (x.name.split('.').pop() || '').toLowerCase();
+        if (F.lim.types.indexOf(ext) < 0) return toast(x.name + ' is not a PDF, JPG or PNG', 'fail');
+        if (x.size > F.lim.bytes) return toast(x.name + ' is over ' + Math.floor(F.lim.bytes / 1048576) + ' MB', 'fail');
+        if (!x.size) return toast(x.name + ' is empty', 'fail');
+        if (FILES.length >= F.lim.files) return toast('At most ' + F.lim.files + ' files', 'fail');
+        if (FILES.some(function (y) { return y.name === x.name && y.size === x.size; })) return;
+        FILES.push(x);
+      });
+      drawFiles(); bad('files', false); drawNeed();
+    }
+    function drawFiles() {
+      var ul = q('.ri-files'); if (!ul) return;
+      ul.innerHTML = FILES.map(function (x, i) {
+        return '<li><span class="ri-ext">' + esc((x.name.split('.').pop() || '').toUpperCase()) + '</span><div><b>' + esc(x.name) + '</b><small>' + (i ? 'Attachment' : 'Invoice') + ' \u00b7 ' + size(x.size) + '</small></div>'
+          + '<button type="button" class="ri-icon" data-unfile="' + i + '" aria-label="Remove ' + esc(x.name) + '">' + icon('x') + '</button></li>'; }).join('');
+    }
+
+    /* ------------------------------------------------------------ submit */
+    function payload() {
+      var v = F.v, common = { provider: F.provider, po: F.po, invNo: v.invNo.trim(), invDate: v.invDate, periodFrom: v.periodFrom, periodTo: v.periodTo,
+        dueDate: F.touched.dueDate ? v.dueDate : '', note: v.note };
+      if (F.svc) return Object.assign(common, { svc: F.svc.no, head: F.svc.head, itemName: F.svc.itemName, branch: F.svc.scope === 'Branch' ? F.svc.branch : '', qty: v.qty, amount: v.amount, tax: v.tax || '0' });
+      return Object.assign(common, { type: v.type, head: v.head, itemName: v.itemName.toUpperCase(), dept: v.dept, scope: v.scope, branch: v.scope === 'Branch' ? v.branch : '', deliveryLoc: v.deliveryLoc,
+        payMode: v.payMode, payDays: v.payDays, cycle: v.cycle, cycleN: String(v.cycle === 'Custom' ? months() : 1), cycleUnit: 'months', stdQty: v.stdQty, stdRate: v.stdRate, stdTaxPct: v.stdTaxPct,
+        escPct: v.escPct, escNext: v.escNext, escEvery: v.escEvery, glCode: v.glCode, sac: v.sac, gstin: v.gstin.toUpperCase(), tdsRate: v.tdsRate, tdsSection: v.tdsSection, taxType: v.taxType });
+    }
+    function submit() {
+      if (busy) return;
+      var miss = needs().filter(function (x) { return !x[2]; });
+      needs().forEach(function (x) { bad(x[0], !x[2]); });
+      if (miss.length) {
+        var w = view.querySelector('[data-field="' + miss[0][0] + '"]');
+        if (w) { w.scrollIntoView({ block: 'center', behavior: 'smooth' }); var i = w.querySelector('input,select'); if (i) i.focus({ preventScroll: true }); }
+        toast('Still needed: ' + miss.map(function (x) { return x[0] === 'invDate' && F.v.invDate ? 'an invoice date that is not in the future' : x[1].toLowerCase(); }).join(', '), 'fail'); return;
+      }
+      if (over()) {
+        var p = po();
+        alertBox('More than the purchase order has left', '<p>This invoice is <b>' + inr(money().net) + '</b>. <b>' + esc(p.no) + '</b> has <b>' + inr(p.balance) + '</b> left of ' + inr(p.value) + '.</p><p>Lower the amount, choose another order, or go on without one.</p>');
+        return;
+      }
+      var fd = new FormData(); fd.append('id', F.id); fd.append('data', JSON.stringify(payload()));
+      FILES.forEach(function (x) { fd.append('files[]', x, x.name); });
+      busy = true; var b = q('.ri-sum .big'), bar = b.querySelector('.ri-prog'), label = b.querySelector('span'), form = q('.ri-form');
+      form.classList.add('busy'); b.classList.add('busy'); b.disabled = true; label.textContent = 'Uploading';
+      var x = new XMLHttpRequest(), sent = F;
+      x.upload.onprogress = function (e) { if (e.lengthComputable) { bar.style.width = Math.round(e.loaded / e.total * 90) + '%'; if (e.loaded === e.total) label.textContent = 'Saving in AIMS'; } };
+      x.onloadend = function () {
+        if (dead || F !== sent) return;
+        var r = null; try { r = JSON.parse(x.responseText); } catch (err) { r = null; }
+        busy = false; form.classList.remove('busy'); b.classList.remove('busy'); bar.style.width = '0'; label.textContent = 'Register invoice'; drawNeed();
+        if (x.status >= 200 && x.status < 300 && r && r.ok) return done(r);
+        /* no clear answer: it may be in AIMS already. The same id is never booked twice. */
+        var unsure = !r || !x.status || r.unsure;
+        alertBox(unsure ? 'No answer from the server' : 'The invoice was not registered',
+          '<p>' + esc(words(x.status, r)) + '.</p><p>' + (unsure ? 'It may still have been saved. Press Register invoice again: it cannot be entered twice.' : 'Nothing you entered is lost.') + '</p>', unsure ? 'warn' : 'fail');
+        if (!unsure && F.po) loadPos();
+      };
+      ready().then(function () {
+        if (dead || F !== sent) return;
+        x.open('POST', base + '/submit');
+        var h = headers(); Object.keys(h).forEach(function (k) { x.setRequestHeader(k, h[k]); });
+        x.send(fd);
+      });
+    }
+    function done(r) {
+      var m = money(), name = F.provider, num = F.v.invNo.trim(), p = po();
+      M = null;                                               /* the service has moved to its next cycle */
+      F = null; filter = ''; query = '';
+      view.innerHTML = '<div class="ri-card ri-done"><svg width="80" height="80" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 21-23"/></svg>'
+        + '<h2>Invoice registered</h2><p>' + esc(name) + ' \u00b7 ' + esc(num) + ' \u00b7 ' + inr(m.net) + '</p><div class="ri-ticket"><small>AIMS service order</small><b class="ri-mono">' + esc(r.no) + '</b></div>'
+        + (p ? '<p class="ri-dim">' + esc(p.no) + ': ' + (p.balance - m.net <= 0.5 ? 'fully invoiced' : inr(p.balance - m.net) + ' left') + '</p>' : '')
+        + '<div class="ri-done-a"><button type="button" class="ri-btn" data-act="new">' + icon('plus') + '<span>Register another</span></button><button type="button" class="ri-btn primary" data-act="list" data-first>See its status</button></div></div>';
+      q('[data-first]').focus(); el.scrollIntoView({ block: 'start' });
+    }
+
+    /* ------------------------------------------------------------ events */
+    function onClick(e) {
+      var t = e.target.closest('button,[data-row]'); if (!t || !box.contains(t)) return;
+      if (t.hasAttribute('data-file')) return openFile(t.getAttribute('data-file'), t.getAttribute('data-name'));
+      if (t.hasAttribute('data-open')) return openRow(t.getAttribute('data-open'));
+      if (t.hasAttribute('data-row')) return openRow(t.getAttribute('data-row'));
+      if (t.hasAttribute('data-tab')) { filter = t.getAttribute('data-tab'); return drawRows(); }
+      if (t.hasAttribute('data-unfile')) { FILES.splice(+t.getAttribute('data-unfile'), 1); drawFiles(); return drawNeed(); }
+      var act = t.getAttribute('data-act');
+      if (act === 'close') closeLayer();
+      else if (act === 'new') showForm();
+      else if (act === 'reload') loadList();
+      else if (act === 'more') { t.disabled = true; loadList(true); }
+      else if (act === 'pos') loadPos();
+      else if (act === 'list') {
+        if (busy) return;
+        showList(); loadList();
+      }
+    }
+    function onInput(e) {
+      var t = e.target;
+      if (t.getAttribute('data-act') === 'search') {
+        clearTimeout(searchTimer); searchTimer = setTimeout(function () { query = t.value.trim(); loadList(); }, 350); return; }
+      var n = t.getAttribute && t.getAttribute('data-f'); if (!n || !F || n === 'provider') return;
+      if (n === 'svc') { if (e.type === 'change') setService(); return; }
+      if (n === 'po') { F.po = t.value; recalc(); return; }
+      if (e.type === 'change' && F.v[n] === t.value) return;
+      F.v[n] = t.value; bad(n, false);
+      if (n === 'periodTo' || n === 'dueDate') F.touched[n] = !!t.value;
+      if (n === 'head') {
+        var h = (M.heads || []).filter(function (x) { return x.name === t.value; })[0] || {};
+        put('type', h.kind || 'Bill'); if (h.dept && (M.depts || []).indexOf(h.dept) >= 0) put('dept', h.dept);
+        put('payMode', h.payMode || 'Arrears'); put('payDays', String(h.payDays || 0)); put('glCode', h.gl || ''); put('sac', h.sac || '');
+        put('tdsRate', String(+h.tds || 0)); put('tdsSection', h.tdsSection || '');
+      }
+      if (n === 'stdTaxPct') { var tt = 'GST ' + (+t.value || 0) + '%', all = (M.options || {}).taxTypes || []; put('taxType', +t.value && all.indexOf(tt) >= 0 ? tt : +t.value ? F.v.taxType : 'No GST'); }
+      if (n === 'branch') { var loc = f('deliveryLoc'); loc.innerHTML = opts(places(), F.v.deliveryLoc, 'Choose'); }
+      sync(); recalc();
+    }
+    function onSubmit(e) { e.preventDefault(); submit(); }
+    box.addEventListener('click', onClick);
+    box.addEventListener('input', onInput);
+    box.addEventListener('change', onInput);
+    box.addEventListener('submit', onSubmit);
+
+    showList(); loadList();
+    return { destroy: function () {
+      dead = true; watch.disconnect(); clearTimeout(searchTimer);
+      document.removeEventListener('keydown', onKey, true); closeLayer(); el.innerHTML = '';
+    } };
+  }
+
+  root.RegisterInvoice = { mount: mount };
+})(window);

@@ -20,13 +20,23 @@ const raw = fetchBaseQuery({
 let refreshing = null
 const NO_RETRY = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password']
 
+const refresh = (api, extra) => (refreshing ||= raw({ url: '/auth/refresh', method: 'POST' }, api, extra).finally(() => setTimeout(() => { refreshing = null }, 0)))
+
+/** For requests made outside RTK Query: renews the access token when it has under a minute left. */
+export async function renewToken(store) {
+  let exp = 0
+  try { exp = JSON.parse(atob(store.getState().auth.accessToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).exp } catch { /* no readable token */ }
+  if (exp * 1000 > Date.now() + 60000) return
+  const r = await refresh({ getState: store.getState, dispatch: store.dispatch, signal: new AbortController().signal, type: 'mutation', endpoint: 'renewToken' }, {})
+  if (r.data?.data?.accessToken) store.dispatch(credentialsReceived(r.data.data))
+}
+
 async function baseQuery(args, api, extra) {
   let res = await raw(args, api, extra)
   const url = typeof args === 'string' ? args : args.url
   if (res.error?.status === 401 && !NO_RETRY.some(u => url.startsWith(u))) {
     // One refresh at a time: the refresh token rotates, so parallel refreshes would cancel each other.
-    refreshing ||= raw({ url: '/auth/refresh', method: 'POST' }, api, extra).finally(() => setTimeout(() => { refreshing = null }, 0))
-    const r = await refreshing
+    const r = await refresh(api, extra)
     if (r.data?.data?.accessToken) {
       api.dispatch(credentialsReceived(r.data.data))
       res = await raw(args, api, extra)

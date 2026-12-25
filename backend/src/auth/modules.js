@@ -15,6 +15,7 @@ import { ApiError } from '../utils/ApiError.js'
 export const MODULES = [
   ['overview', 'Overview'], ['sites', 'Site scouting'], ['properties', 'Properties'], ['leases', 'Leases & contracts'],
   ['inspections', 'Take-over & handover'], ['invoices', 'Rent & invoices'], ['ledgers', 'Owner ledgers'], ['opening', 'Opening balances'],
+  ['register', 'Register invoice'],
   ['tds', 'TDS'], ['tickets', 'Repairs & tickets'], ['messages', 'Owner messages'], ['exits', 'Exits & terminations'],
   ['owners', 'Owners'], ['access', 'Portal access'], ['trash', 'Trash'],
 ]
@@ -58,6 +59,7 @@ export function moduleOf(req) {
   if (a === 'ledgertrace') return b === 'vendors' ? 'owners' : 'invoices' // the vendor mapping is part of the owners
   if (a === 'aims') return ['links', 'service'].includes(b) ? 'leases' : 'invoices' // the service mapping is part of the leases
   if (a === 'trash') return 'trash'
+  if (a === 'register-invoice') return 'register'
   if (a === 'ledgers') return 'ledgers'
   if (a === 'legal') return 'leases' // a property's contracts from Trust Legal (Leases & contracts)
   if (a === 'rent-roll' || a === 'rent-status') return 'invoices'

@@ -41,6 +41,11 @@ export const env = {
     /** First month sent to AIMS (YYYY-MM). Earlier months stay with the direct Ledger Trace link. */
     from: /^\d{4}-\d{2}$/.test(process.env.AIMS_FROM || '') ? process.env.AIMS_FROM : '2027-01',
   },
+  /** Register invoice: provider invoices kept in AIMS (routes/registerInvoice.js). Its key is separate from the rent link above. */
+  registerInvoice: {
+    url: process.env.AIMS_URL || 'https://aims.mytrustlab.co.in',
+    key: process.env.AIMS_INVOICE_KEY || '', // AIMS's INVOICE_API_KEY
+  },
   /** Trust Legal (contracts): it reads the property list from here (/api/legal/properties) and the property's Contracts tab
       reads that property's contracts from it. One shared key both ways: Trust Legal's TRUSPACE_API_KEY. */
   trustlegal: {
