@@ -43,7 +43,6 @@
 .rinv .ri-head{position:relative;isolation:isolate;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px;padding:11px 18px 10px;border:1px solid color-mix(in srgb,var(--ri-gold) 62%,var(--ri-deep));border-radius:14px;overflow:hidden;color:#fff;
   background:var(--ri-royal);box-shadow:0 8px 20px color-mix(in srgb,var(--ri-deep) 24%,transparent);height:auto;min-height:0;animation:ri-up .45s both}
 .rinv .ri-head::before{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(transparent 0 25px,color-mix(in srgb,var(--ri-gold) 11%,transparent) 25px 26px);-webkit-mask:linear-gradient(90deg,transparent 30%,#000);mask:linear-gradient(90deg,transparent 30%,#000);animation:ri-rule 14s linear infinite}
-.rinv .ri-head::after{content:"";position:absolute;z-index:-1;top:-60%;bottom:-60%;left:0;width:180px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--ri-gold) 26%,transparent),transparent);transform:translateX(-260px) rotate(18deg);animation:ri-gleam 9s 1s ease-in-out infinite}
 .rinv .ri-head-t{flex:1;min-width:0}
 .rinv .ri-head h1{font-size:19px;color:#fff}
 .rinv .ri-head p{color:rgba(255,255,255,.82);margin-top:1px;font-size:13px;line-height:1.35}
@@ -325,7 +324,6 @@
 .rinv .ri-toast.out{opacity:0;transform:translateY(8px)}
 
 @keyframes ri-rule{to{background-position:0 26px}}
-@keyframes ri-gleam{0%,60%{transform:translateX(-260px) rotate(18deg)}100%{transform:translateX(2200px) rotate(18deg)}}
 @keyframes ri-run{0%{opacity:0;transform:none}1.5%,11%{opacity:1}13.3%,100%{opacity:0;transform:translateX(var(--ri-run,120px))}}
 @keyframes ri-halo{0%{box-shadow:0 0 0 0 rgba(255,255,255,.45)}70%,100%{box-shadow:0 0 0 12px rgba(255,255,255,0)}}
 @keyframes ri-tick{30%{transform:scale(1.12);color:var(--ri-acc-ink)}}
