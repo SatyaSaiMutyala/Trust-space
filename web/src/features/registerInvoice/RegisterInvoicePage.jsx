@@ -13,6 +13,7 @@ export default function RegisterInvoicePage() {
   useEffect(() => {
     const screen = window.RegisterInvoice.mount(box.current, {
       base: API_URL + '/register-invoice', app: 'TruSpace', canSubmit: allowed,
+      canDelete: reduxStore.getState().auth.user?.role === 'admin',
       ready: () => renewToken(reduxStore), // a long form can outlive the access token
       headers: () => ({ Authorization: 'Bearer ' + reduxStore.getState().auth.accessToken }),
     })

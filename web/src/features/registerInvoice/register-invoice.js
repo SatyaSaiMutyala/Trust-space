@@ -11,6 +11,7 @@
        app:     'TAMS',                     // shown in the text
        headers: function () { return {'X-CSRF-TOKEN': '...'}; },
        canSubmit: true,                     // false: the list only
+       canDelete: false,                    // true for administrators; the server checks it again
        accent:  '#0f766e'
      })  ->  { destroy: function () {} }
 */
@@ -55,8 +56,10 @@
     tool: '<path d="M14.5 6.5a4 4 0 0 0-5.3 5L3.5 17.2a2 2 0 1 0 3.3 3.3l5.7-5.7a4 4 0 0 0 5-5.3l-2.7 2.7-2.5-.5-.5-2.5z"/>',
     clip: '<path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.8 17a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/>',
     upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
+    trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.2a1.4 1.4 0 0 0 1.4 1.3h6.6a1.4 1.4 0 0 0 1.4-1.3L17.5 7M10.2 11v5.5M13.8 11v5.5"/>',
     alert: '<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -206,8 +209,9 @@
         + '<div class="ri-head-t"><h1>Register invoice</h1><p>Invoices registered in ' + esc(app)
         + ' go to AIMS, where procurement approves them and sends them for payment.</p></div>'
         + '<div class="ri-head-a"><button type="button" class="ri-btn" data-act="reload" title="Get the latest status">' + icon('refresh') + '<span>Refresh</span></button>'
-        + (cfg.canSubmit === false ? '' : '<button type="button" class="ri-btn primary" data-act="new">' + icon('plus') + '<span>New invoice</span></button>') + '</div></header>'
-        + '<div class="ri-bar"><div class="ri-tabs" role="group" aria-label="Filter by stage"></div>'
+        + (cfg.canSubmit === false ? '' : '<button type="button" class="ri-btn primary" data-act="new">' + icon('plus') + '<span>New invoice</span></button>') + '</div>'
+        + '<div class="ri-tabs" role="group" aria-label="Filter by stage"></div></header>'
+        + '<div class="ri-bar"><h2 class="ri-now-h"></h2>'
         + '<label class="ri-search">' + icon('search') + '<input type="search" data-act="search" aria-label="Search invoices" placeholder="Invoice, provider, PO or SO number" value="' + esc(query) + '"></label></div>'
         + '<div class="ri-list"></div>';
       drawRows();
@@ -215,10 +219,11 @@
     function drawRows() {
       var list = q('.ri-list'), tabs = q('.ri-tabs'); if (!list) return;
       var count = {}; ROWS.forEach(function (r) { count[r.step] = (count[r.step] || 0) + 1; });
-      tabs.innerHTML = [['', 'All', ROWS.length]].concat(STEPS.map(function (s) { return [s.k, s.t, count[s.k] || 0]; }), [[0, 'Rejected', count[0] || 0]])
-        .map(function (t) {
-          return '<button type="button" data-tab="' + t[0] + '" class="' + (String(filter) === String(t[0]) ? 'on' : '') + '" aria-pressed="' + (String(filter) === String(t[0])) + '">'
-            + esc(t[1]) + '<em>' + t[2] + '</em></button>'; }).join('');
+      var stages = [['', 'All', ROWS.length, 'list']].concat(STEPS.map(function (s) { return [s.k, s.t, count[s.k] || 0, s.i, 'step']; }), [[0, 'Rejected', count[0] || 0, 'x', 'no']]);
+      q('.ri-now-h').textContent = filter === '' ? 'All invoices' : stages.filter(function (t) { return String(t[0]) === String(filter); })[0][1];
+      tabs.innerHTML = stages.map(function (t) {
+          return '<button type="button" data-tab="' + t[0] + '" class="' + (t[4] || '') + (t[2] ? ' has' : '') + (String(filter) === String(t[0]) ? ' on' : '') + '" aria-pressed="' + (String(filter) === String(t[0])) + '">'
+            + '<span class="ri-dot">' + icon(t[3]) + '<em>' + t[2] + '</em></span><span>' + esc(t[1]) + '</span></button>'; }).join('');
       if (listState === 'load') {
         list.innerHTML = '<div class="ri-card ri-skel" aria-label="Loading">' + new Array(7).join('<div><i></i><i></i><i></i><i></i></div>') + '</div>'; return;
       }
@@ -238,9 +243,9 @@
         + rows.map(function (r, i) {
           var clip = (r.docs || [])[0];
           return '<tr style="--d:' + Math.min(i, 14) * 28 + 'ms" data-row="' + esc(r.no) + '">'
-            + '<td data-l="Invoice"><strong>' + esc(r.invNo || '\u2014') + '</strong>' + (clip ? '<button type="button" class="ri-clip" data-file="' + esc(clip.key) + '" data-name="' + esc(clip.name)
+            + '<td data-l="Invoice"><span class="ri-inv"><strong>' + esc(r.invNo || '\u2014') + '</strong>' + (clip ? '<button type="button" class="ri-clip" data-file="' + esc(clip.key) + '" data-name="' + esc(clip.name)
               + '" title="Open ' + esc(clip.name) + '" aria-label="Open ' + esc(clip.name) + '">' + icon('clip') + (r.docs.length > 1 ? r.docs.length : '') + '</button>' : '')
-              + '<small>' + fmtD(r.invDate) + '</small></td>'
+              + '</span><small>' + fmtD(r.invDate) + '</small></td>'
             + '<td data-l="Provider"><strong>' + esc(r.provider) + '</strong><small>' + esc([r.head, r.itemName].filter(Boolean).join(' \u00b7 ')) + '</small></td>'
             + '<td data-l="Purchase order">' + (r.po ? '<span class="ri-mono">' + esc(r.po) + '</span>' : '<span class="ri-dim">\u2014</span>') + '</td>'
             + '<td data-l="Amount" class="n"><strong>' + inr(r.net) + '</strong><small>' + (r.tax ? 'incl. ' + inr(r.tax) + ' GST' : 'no GST') + '</small></td>'
@@ -248,7 +253,8 @@
             + '<td data-l="Created">' + fmtD(r.createdAt) + ' <span class="ri-dim">' + fmtT(r.createdAt) + '</span><small>' + esc(r.by) + '</small></td>'
             + '<td data-l="AIMS number"><span class="ri-mono">' + esc(r.no) + '</span><small class="ri-mono">' + esc(r.srn ? r.srn.no : '') + '</small></td>'
             + '<td data-l="Status">' + chip(r) + track(r) + (r.reason ? '<small class="ri-why">' + esc(r.reason) + '</small>' : '') + '</td>'
-            + '<td class="ri-open"><button type="button" class="ri-icon" data-open="' + esc(r.no) + '" title="Details" aria-label="Details of invoice ' + esc(r.invNo) + '">' + icon('eye') + '</button></td></tr>';
+            + '<td class="ri-open"><div class="ri-acts"><button type="button" class="ri-icon" data-open="' + esc(r.no) + '" title="Details" aria-label="Details of invoice ' + esc(r.invNo) + '">' + icon('eye') + '</button>'
+              + (cfg.canDelete ? '<button type="button" class="ri-icon del" data-del="' + esc(r.no) + '" title="Delete" aria-label="Delete invoice ' + esc(r.invNo) + '">' + icon('trash') + '</button>' : '') + '</div></td></tr>';
         }).join('') + '</tbody></table></div>'
         + '<div class="ri-foot"><span>' + rows.length + ' shown' + (TOTAL > ROWS.length ? ', ' + ROWS.length + ' of ' + TOTAL + ' loaded' : '') + '</span>'
         + (TOTAL > ROWS.length ? '<button type="button" class="ri-btn" data-act="more">Load more</button>' : '') + '</div>';
@@ -278,7 +284,47 @@
         }).join('') + (bad ? '<li class="fail"><span>' + icon('x') + '</span><div><b>Rejected</b><small>' + esc(r.reason || (lt.rejected && lt.rejected.reason) || 'No reason given') + '</small></div></li>' : '') + '</ol>'
         + '<h4>Files</h4><div class="ri-docs">' + ((r.docs || []).map(function (d) {
           return '<button type="button" data-file="' + esc(d.key) + '" data-name="' + esc(d.name) + '">' + icon('clip') + '<span>' + esc(d.name) + '</span><small>' + esc(d.size) + '</small></button>'; }).join('') || '<p class="ri-dim">No files</p>') + '</div>'
-        + '<h4>Details</h4><dl>' + rows.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl></div></aside>', 'side');
+        + '<h4>Details</h4><dl>' + rows.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl></div>'
+        + (cfg.canDelete ? '<footer><button type="button" class="ri-btn danger" data-del="' + esc(r.no) + '">' + icon('trash') + '<span>Delete invoice</span></button></footer>' : '') + '</aside>', 'side');
+    }
+
+    /* ------------------------------------------------- delete (administrators) */
+    function askDelete(no) {
+      var r = ROWS.filter(function (x) { return x.no === no; })[0]; if (!r || busy) return;
+      var name = '<b>' + esc(r.invNo || r.no) + '</b> of ' + esc(r.provider);
+      if (r.step >= 4) {
+        alertBox('This invoice cannot be deleted', '<p>' + name + (r.step === 5 ? ' has been paid in LedgerTrace.' : ' is in LedgerTrace. Accounts must reject it there first; then it can be deleted here.') + '</p>'); return;
+      }
+      openLayer('<div class="ri-dialog fail" role="alertdialog" aria-modal="true" aria-label="Delete this invoice?"><div class="ri-dialog-i">' + icon('trash') + '</div><h3>Delete this invoice?</h3>'
+        + '<div class="ri-dialog-b"><p>' + name + ', ' + inr(r.net) + '. It leaves this list and AIMS stops processing <span class="ri-nb">' + esc(r.no) + '</span>' + (r.srn && r.step >= 2 ? ' and <span class="ri-nb">' + esc(r.srn.no) + '</span>' : '') + '.'
+        + (r.po && r.step ? ' ' + inr(r.net) + ' goes back to <span class="ri-nb">' + esc(r.po) + '</span>.' : '') + ' This cannot be undone.</p><p class="ri-dialog-e" role="alert" hidden></p></div>'
+        + '<div class="ri-dialog-a"><button type="button" class="ri-btn" data-act="close" data-first>Keep it</button><button type="button" class="ri-btn danger solid" data-drop="' + esc(r.no) + '">' + icon('trash') + '<span>Delete</span></button></div></div>', 'center');
+    }
+    function drop(no, btn) {
+      if (busy) return;
+      busy = true; btn.disabled = true; btn.querySelector('span').textContent = 'Deleting\u2026';
+      var line = layer.querySelector('.ri-dialog-e'); line.hidden = true;
+      ready().then(function () {
+        return fetch(base + '/delete', { method: 'POST', credentials: 'same-origin', headers: Object.assign(headers(), { 'Content-Type': 'application/json' }), body: JSON.stringify({ no: no }) });
+      }).catch(function () { throw new Error(words(0)); }).then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (b) {
+          if (!res.ok || !b || b.ok === false) throw new Error(words(res.ok && !b ? 500 : res.status, b)); });
+      }).then(function () {
+        busy = false; if (dead) return;
+        if (document.contains(btn)) closeLayer();
+        var row = [].filter.call(view.querySelectorAll('[data-row]'), function (x) { return x.getAttribute('data-row') === no; })[0];
+        if (row) row.classList.add('gone');
+        toast('Invoice deleted', 'pass');
+        setTimeout(function () {
+          if (dead) return;
+          ROWS = ROWS.filter(function (x) { return x.no !== no; }); TOTAL = Math.max(ROWS.length, TOTAL - 1); drawRows();
+        }, row ? 280 : 0);
+      }).catch(function (err) {
+        busy = false; if (dead) return;
+        if (!document.contains(btn)) { toast(err.message, 'fail'); return; }
+        btn.disabled = false; btn.querySelector('span').textContent = 'Delete';
+        line.textContent = err.message.replace(/\.?$/, '.'); line.hidden = false;
+      });
     }
     function openFile(key, name) {
       var wasOpen = !!layer.firstChild;
@@ -323,13 +369,34 @@
       return '<div class="ri-field' + (o.w ? ' w' + o.w : '') + (o.c ? ' ' + o.c : '') + '" data-field="' + o.n + '"><label for="' + id + '">' + esc(o.l) + (o.req ? ' <em aria-hidden="true">*</em>' : '') + '</label>'
         + (o.pre ? '<div class="ri-pre"><span>' + o.pre + '</span>' + c + '</div>' : c) + (o.h ? '<small>' + esc(o.h) + '</small>' : '') + '</div>';
     }
-    function section(i, title, sub, body, cls) {
-      return '<section class="ri-card ri-sec ' + (cls || '') + '"><header><span class="ri-badge">' + icon(i) + '</span><div><h2>' + title + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div></header><div class="ri-sec-b">' + body + '</div></section>';
+    /* the parts of the form: [key, label, icon, the fields it holds] */
+    var PARTS = [['who', 'Provider', 'building', ['provider', 'svc']], ['po', 'Purchase order', 'cart', ['po']],
+      ['inv', 'Invoice', 'invoice', ['head', 'branch', 'invNo', 'invDate', 'stdRate', 'amount', 'periodFrom']], ['file', 'Invoice file', 'clip', ['files']]];
+    function drawSteps(list) {
+      var box3 = q('.steps'); if (!box3) return;
+      var ok = list.filter(function (x) { return x[2]; }).length, pct = Math.round(ok / list.length * 100), now = true;
+      if (!box3.firstChild) box3.innerHTML = PARTS.map(function (p) { return '<button type="button" class="step" data-go="' + p[0] + '"><span class="ri-dot">' + icon(p[2]) + icon('check', 'ok') + '</span><span>' + p[1] + '</span></button>'; }).join('');
+      PARTS.forEach(function (p, i) {
+        var mine = list.filter(function (x) { return p[3].indexOf(x[0]) >= 0; });
+        var done = !!F.mode && mine.length > 0 && mine.every(function (x) { return x[2]; }), b = box3.children[i];
+        if (p[0] === 'po') done = !!F.po;
+        b.classList.toggle('done', done); b.classList.toggle('on', !done && now); if (!done) now = false;
+        b.disabled = !view.querySelector('[data-sec="' + p[0] + '"]'); b.setAttribute('aria-label', p[1] + (done ? ', complete' : ', to fill in'));
+      });
+      list.length && [].forEach.call(view.querySelectorAll('[data-sec]'), function (s) {
+        var k = s.getAttribute('data-sec'), keys = k === 'what' ? ['head', 'branch'] : (PARTS.filter(function (p) { return p[0] === k; })[0] || [0, 0, 0, []])[3].filter(function (n) { return n !== 'head' && n !== 'branch'; });
+        var mine = list.filter(function (x) { return keys.indexOf(x[0]) >= 0; });
+        s.classList.toggle('done', mine.length > 0 && mine.every(function (x) { return x[2]; }));
+      });
+      q('.ri-pct b').textContent = pct + '%'; q('.ri-fill').style.width = pct + '%';
+    }
+    function section(i, title, sub, body, cls, key) {
+      return '<section class="ri-card ri-sec ' + (cls || '') + '"' + (key ? ' data-sec="' + key + '"' : '') + '><header><span class="ri-badge">' + icon(i) + '</span><div><h2>' + title + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><span class="ri-state">' + icon('check') + '</span></header><div class="ri-sec-b">' + body + '</div></section>';
     }
     function showForm() {
       F = blankForm(); FILES = []; POS = []; posState = ''; busy = false;
       view.innerHTML = '<header class="ri-head form"><button type="button" class="ri-icon" data-act="list" aria-label="Back to the list">' + icon('back') + '</button>'
-        + '<div class="ri-head-t"><h1>New invoice</h1><p>Fields marked <em>*</em> are required.</p></div></header><div class="ri-body"></div>';
+        + '<div class="ri-head-t"><h1>New invoice</h1><p>Fields marked <em>*</em> are required.</p></div><div class="ri-pct"><b>0%</b><small>ready</small></div><div class="ri-tabs steps"></div><i class="ri-fill"></i></header><div class="ri-body"></div>';
       window.scrollTo && el.scrollIntoView({ block: 'start' });
       if (M) return drawForm();
       q('.ri-body').innerHTML = '<div class="ri-card ri-empty"><span class="ri-spin"></span><h3>Getting providers from AIMS</h3></div>';
@@ -347,8 +414,8 @@
           + '<div class="ri-combo"><input id="ri-provider" data-f="provider" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="ri-provider-list" autocomplete="off" placeholder="Type a name or GSTIN">'
           + icon('down') + '<ul id="ri-provider-list" role="listbox" hidden></ul></div></div>'
           + '<div class="ri-field w2" data-field="svc"><label for="ri-svc">Service <em aria-hidden="true">*</em></label><select id="ri-svc" data-f="svc" disabled><option value="">Choose a provider first</option></select></div></div>'
-          + '<div class="ri-slot" data-slot="svc"></div>', 'top')
-        + '<div data-slot="powrap" hidden>' + section('cart', 'Purchase order', 'This provider\u2019s orders with a balance left. Optional', '<div data-slot="po"></div>') + '</div>'
+          + '<div class="ri-slot" data-slot="svc"></div>', 'top', 'who')
+        + '<div data-slot="powrap" hidden>' + section('cart', 'Purchase order', 'This provider\u2019s orders with a balance left', '<div data-slot="po"></div>', '', 'po') + '</div>'
         + '<div data-slot="rest" hidden></div></div>'
         + '<aside class="ri-side"><div class="ri-card ri-sum"><h2>Summary</h2><dl></dl><div class="ri-need"></div>'
         + '<button type="submit" class="ri-btn primary big" disabled>' + icon('send') + '<span>Register invoice</span><i class="ri-prog"></i></button>'
@@ -363,12 +430,13 @@
       function draw() {
         var t = input.value.trim().toLowerCase();
         if (F.provider && input.value === F.provider) t = '';
-        hits = (M.providers || []).filter(function (p) { return !t || (p.name + ' ' + (p.gstin || '')).toLowerCase().indexOf(t) >= 0; }).slice(0, 60);
+        hits = (M.providers || []).filter(function (p) { return !t || (p.name + ' ' + (p.gstin || '')).toLowerCase().indexOf(t) >= 0; });
         list.innerHTML = hits.map(function (p, i) {
           return '<li role="option" id="ri-p' + i + '" data-i="' + i + '" class="' + (i === at ? 'on' : '') + '" aria-selected="' + (i === at) + '"><span>' + esc(p.name) + '</span><small>' + esc(p.gstin || 'No GSTIN') + '</small></li>'; }).join('')
           || '<li class="none">No vendor in AIMS matches. It must be active and approved there.</li>';
       }
-      function open() { at = -1; draw(); list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+      function mark() { [].forEach.call(list.children, function (li, i) { li.classList.toggle('on', i === at); li.setAttribute('aria-selected', i === at); }); }
+      function open() { at = -1; draw(); list.scrollTop = 0; list.hidden = false; input.setAttribute('aria-expanded', 'true'); }
       function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); }
       function pick(p) { input.value = p.name; close(); if (p.name !== F.provider) setProvider(p); }
       input.addEventListener('focus', open);
@@ -383,7 +451,7 @@
       input.addEventListener('keydown', function (e) {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault(); if (list.hidden) open(); if (!hits.length) return;
-          at = (at + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length; draw();
+          at = e.key === 'ArrowDown' ? (at + 1) % hits.length : (at < 1 ? hits.length : at) - 1; mark();
           input.setAttribute('aria-activedescendant', 'ri-p' + at);
           var li = list.children[at]; if (li && li.scrollIntoView) li.scrollIntoView({ block: 'nearest' });
         } else if (e.key === 'Enter') { e.preventDefault(); if (!list.hidden && hits.length) pick(hits[at < 0 ? 0 : at]); }
@@ -408,19 +476,21 @@
       get('pos', { provider: F.provider }).then(function (b) {
         if (dead || !F || seq !== posSeq) return;
         POS = b.pos || []; posState = 'ok';
-        if (F.po && !po()) F.po = '';
+        /* an order that has gone must be chosen again; a provider with none starts on "No purchase order" */
+        if (F.po && F.po !== NOPO && !po()) F.po = ''; else if (!POS.length) F.po = NOPO;
         drawPo(); recalc();
-      }).catch(function (err) { if (dead || !F || seq !== posSeq) return; posState = 'fail:' + err.message; drawPo(); });
+      }).catch(function (err) { if (dead || !F || seq !== posSeq) return; posState = 'fail:' + err.message; drawPo(); recalc(); });
     }
+    var NOPO = '__none';                                      /* chosen on purpose: the invoice has no order */
     function po() { return POS.filter(function (p) { return p.no === F.po; })[0] || null; }
     function drawPo() {
       var s = q('[data-slot="po"]'); if (!s) return;
       if (posState === 'load') { s.innerHTML = '<div class="ri-line"><span class="ri-spin"></span>Looking for this provider\u2019s purchase orders</div>'; return; }
-      if (posState.indexOf('fail') === 0) {
-        s.innerHTML = '<div class="ri-note fail">' + icon('alert') + '<div>Purchase orders could not be loaded. ' + esc(posState.slice(5)) + '. <button type="button" class="ri-a" data-act="pos">Try again</button></div></div>'; return; }
-      if (!POS.length) { s.innerHTML = '<div class="ri-line">' + icon('info') + 'This provider has no purchase order with a balance left. You can go on without one.</div>'; return; }
-      s.innerHTML = '<div class="ri-field"><label for="ri-po">Purchase order <span class="ri-opt">optional</span></label><select id="ri-po" data-f="po">'
-        + opts(POS.map(function (p) { return [p.no, p.no + ' \u00b7 ' + inr(p.balance) + ' left of ' + inr(p.value) + (p.date ? ' \u00b7 ' + fmtD(p.date) : '')]; }), F.po, 'No purchase order') + '</select></div><div data-slot="meter"></div>';
+      var fail = posState.indexOf('fail') === 0, note = '';
+      if (fail) note = '<div class="ri-note fail">' + icon('alert') + '<div>Purchase orders could not be loaded. ' + esc(posState.slice(5)) + '. <button type="button" class="ri-a" data-act="pos">Try again</button></div></div>';
+      else if (!POS.length) note = '<div class="ri-line">' + icon('info') + 'This provider has no purchase order with a balance left.</div>';
+      s.innerHTML = '<div class="ri-field" data-field="po"><label for="ri-po">Purchase order <em aria-hidden="true">*</em></label><select id="ri-po" data-f="po" aria-required="true">'
+        + opts([[NOPO, 'No purchase order']].concat(POS.map(function (p) { return [p.no, p.no + ' \u00b7 ' + inr(p.balance) + ' left of ' + inr(p.value) + (p.date ? ' \u00b7 ' + fmtD(p.date) : '')]; })), F.po, F.po === NOPO && !POS.length ? '' : 'Choose a purchase order') + '</select></div>' + note + '<div data-slot="meter"></div>';
       drawMeter();
     }
     function drawMeter() {
@@ -476,15 +546,15 @@
     }
     function drawRest() {
       var O = M.options || {}, isNew = F.mode === 'new', h = '';
-      if (isNew) h += section('tool', 'What it is for', '', '<div class="ri-grid">'
+      if (isNew) h += section('tool', 'What it is for', 'The expense and the branch it belongs to', '<div class="ri-grid">'
         + field({ n: 'head', l: 'Expense head', req: 1, o: (M.heads || []).map(function (x) { return x.name; }), b: 'Choose' })
         + field({ n: 'itemName', l: 'Item name', p: 'What this one is', max: 60 })
         + field({ n: 'type', l: 'Type', o: O.serviceTypes || ['Bill'] })
         + field({ n: 'dept', l: 'Department', o: M.depts, b: 'Choose' })
         + field({ n: 'scope', l: 'Scope', o: [['Branch', 'One branch'], ['Company', 'Company-wide']] })
         + field({ n: 'branch', l: 'Branch', req: 1, o: branches(), b: 'Choose' })
-        + field({ n: 'deliveryLoc', l: 'Delivery / service location', w: 2, o: places(), b: 'Choose' }) + '</div>');
-      h += section('invoice', 'Invoice', '', '<div class="ri-grid">'
+        + field({ n: 'deliveryLoc', l: 'Delivery / service location', w: 2, o: places(), b: 'Choose' }) + '</div>', '', 'what');
+      h += section('invoice', 'Invoice', 'As printed on the provider\u2019s bill', '<div class="ri-grid">'
         + field({ n: 'invNo', l: 'Invoice number', req: 1, max: 60, p: 'As printed on the bill' })
         + field({ n: 'invDate', l: 'Invoice date', req: 1, t: 'date', top: today() })
         + (isNew
@@ -493,7 +563,7 @@
           : field({ n: 'amount', l: 'Amount before GST', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'tax', l: 'GST amount', mode: 'decimal', pre: '\u20b9' }) + field({ n: 'qty', l: 'Quantity', mode: 'decimal' }))
         + field({ n: 'periodFrom', l: 'Period from', req: 1, t: 'date' }) + field({ n: 'periodTo', l: 'Period to', t: 'date' })
         + field({ n: 'dueDate', l: 'Payment due', t: 'date', h: 'From the terms. Change it if the bill says otherwise.' })
-        + field({ n: 'note', l: 'Note', w: 2, max: 300 }) + '</div>');
+        + field({ n: 'note', l: 'Note', w: 2, max: 300 }) + '</div>', '', 'inv');
       if (isNew) h += '<details class="ri-card ri-more"><summary><span class="ri-badge">' + icon('percent') + '</span><div><h2>Terms, tax and escalation</h2><p>Filled from the expense head. Open to change.</p></div>' + icon('down', 'turn') + '</summary><div class="ri-sec-b"><div class="ri-grid">'
         + field({ n: 'payMode', l: 'Paid', o: O.payModes || ['Arrears'], h: 'Advance: due from the period start. Arrears: from its end.' }) + field({ n: 'payDays', l: 'Credit days', mode: 'numeric' })
         + field({ n: 'glCode', l: 'GL account' }) + field({ n: 'sac', l: 'SAC code' })
@@ -503,7 +573,7 @@
         + '</div></div></details>';
       h += section('clip', 'Invoice file <em>*</em>', 'PDF, JPG or PNG. Up to ' + F.lim.files + ' files, ' + Math.floor(F.lim.bytes / 1048576) + ' MB each',
         '<div class="ri-field" data-field="files"><label class="ri-drop">' + icon('upload') + '<b>Drop the invoice here</b><span>or choose files</span>'
-        + '<input type="file" multiple accept=".' + F.lim.types.join(',.') + '" aria-label="Invoice files"></label></div><ul class="ri-files"></ul>');
+        + '<input type="file" multiple accept=".' + F.lim.types.join(',.') + '" aria-label="Invoice files"></label></div><ul class="ri-files"></ul>', '', 'file');
       q('[data-slot="rest"]').innerHTML = h;
       var drop = q('.ri-drop'), over = 0;
       drop.addEventListener('dragenter', function (e) { e.preventDefault(); over++; drop.classList.add('over'); });
@@ -542,12 +612,13 @@
       var m = money(), dl = q('.ri-sum dl'); if (!dl) return;
       dl.innerHTML = [['Amount', inr(m.amount)], ['GST', inr(m.tax)], ['Invoice total', inr(m.net), 'tot'], ['TDS', m.tds ? '\u2212' + inr(m.tds) : inr(0)], ['Payable', inr(m.payable)], ['Due', F.mode ? fmtD(F.v.dueDate) : '\u2014']]
         .map(function (x) { return '<div class="' + (x[2] || '') + '"><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('');
+      if (F.last !== m.net) { if (F.last != null) dl.querySelector('.tot dd').className = 'tick'; F.last = m.net; }
       drawMeter(); drawNeed();
     }
     function over() { var p = po(); return !!p && money().net > p.balance + 0.5; }
     /* [field, label, done]: what must be there before it can go */
     function needs() {
-      var v = F.v, n = [['provider', 'Provider', F.provider], ['svc', 'Service', F.mode]];
+      var v = F.v, n = [['provider', 'Provider', F.provider], ['svc', 'Service', F.mode], ['po', 'Purchase order', F.po]];
       if (F.mode === 'new') { n.push(['head', 'Expense head', v.head]); if (v.scope === 'Branch') n.push(['branch', 'Branch', v.branch]); }
       n.push(['invNo', 'Invoice number', v.invNo.trim()], ['invDate', 'Invoice date', v.invDate && v.invDate <= today()],
         [F.mode === 'new' ? 'stdRate' : 'amount', 'Amount', money().amount > 0], ['periodFrom', 'Period', v.periodFrom], ['files', 'Invoice file', FILES.length]);
@@ -555,6 +626,7 @@
     }
     function drawNeed() {
       var list = needs(), left = list.filter(function (x) { return !x[2]; }).length, b = q('.ri-sum .big');
+      drawSteps(list);
       var box2 = q('.ri-need');
       box2.innerHTML = list.map(function (x) { return '<span class="' + (x[2] ? 'on' : '') + '">' + icon(x[2] ? 'check' : 'info') + esc(x[1]) + '</span>'; }).join('');
       b.disabled = busy || !F.mode;
@@ -584,7 +656,7 @@
 
     /* ------------------------------------------------------------ submit */
     function payload() {
-      var v = F.v, common = { provider: F.provider, po: F.po, invNo: v.invNo.trim(), invDate: v.invDate, periodFrom: v.periodFrom, periodTo: v.periodTo,
+      var v = F.v, common = { provider: F.provider, po: F.po === NOPO ? '' : F.po, invNo: v.invNo.trim(), invDate: v.invDate, periodFrom: v.periodFrom, periodTo: v.periodTo,
         dueDate: F.touched.dueDate ? v.dueDate : '', note: v.note };
       if (F.svc) return Object.assign(common, { svc: F.svc.no, head: F.svc.head, itemName: F.svc.itemName, branch: F.svc.scope === 'Branch' ? F.svc.branch : '', qty: v.qty, amount: v.amount, tax: v.tax || '0' });
       return Object.assign(common, { type: v.type, head: v.head, itemName: v.itemName.toUpperCase(), dept: v.dept, scope: v.scope, branch: v.scope === 'Branch' ? v.branch : '', deliveryLoc: v.deliveryLoc,
@@ -644,9 +716,16 @@
     function onClick(e) {
       var t = e.target.closest('button,[data-row]'); if (!t || !box.contains(t)) return;
       if (t.hasAttribute('data-file')) return openFile(t.getAttribute('data-file'), t.getAttribute('data-name'));
+      if (t.hasAttribute('data-del')) return askDelete(t.getAttribute('data-del'));
+      if (t.hasAttribute('data-drop')) return drop(t.getAttribute('data-drop'), t);
       if (t.hasAttribute('data-open')) return openRow(t.getAttribute('data-open'));
       if (t.hasAttribute('data-row')) return openRow(t.getAttribute('data-row'));
       if (t.hasAttribute('data-tab')) { filter = t.getAttribute('data-tab'); return drawRows(); }
+      if (t.hasAttribute('data-go')) {
+        var part = q('[data-sec="' + t.getAttribute('data-go') + '"]'), first = part && part.querySelector('input,select');
+        if (part) { part.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (first) first.focus({ preventScroll: true }); }
+        return;
+      }
       if (t.hasAttribute('data-unfile')) { FILES.splice(+t.getAttribute('data-unfile'), 1); drawFiles(); return drawNeed(); }
       var act = t.getAttribute('data-act');
       if (act === 'close') closeLayer();
@@ -665,7 +744,7 @@
         clearTimeout(searchTimer); searchTimer = setTimeout(function () { query = t.value.trim(); loadList(); }, 350); return; }
       var n = t.getAttribute && t.getAttribute('data-f'); if (!n || !F || n === 'provider') return;
       if (n === 'svc') { if (e.type === 'change') setService(); return; }
-      if (n === 'po') { F.po = t.value; recalc(); return; }
+      if (n === 'po') { F.po = t.value; bad('po', false); recalc(); return; }
       if (e.type === 'change' && F.v[n] === t.value) return;
       F.v[n] = t.value; bad(n, false);
       if (n === 'periodTo' || n === 'dueDate') F.touched[n] = !!t.value;

@@ -76,11 +76,11 @@ function readPinned() {
 const MOD = {
   overview: [DashboardOutlinedIcon, '#7FB3FF', 'Portfolio'], sites: [TravelExploreOutlinedIcon, '#FF8C1A', 'Portfolio'], properties: [ApartmentOutlinedIcon, '#12C48B', 'Portfolio'],
   leases: [DescriptionOutlinedIcon, '#2288EE', 'Portfolio'], 'o-home': [HomeWorkOutlinedIcon, '#12C48B', 'Portfolio'], 'o-me': [PersonOutlineOutlinedIcon, '#4FD1A5', 'Portfolio'], 'o-docs': [FolderOpenOutlinedIcon, '#2288EE', 'Portfolio'],
-  invoices: [ReceiptLongOutlinedIcon, '#FFC400', 'Money'], ledgers: [AccountBalanceOutlinedIcon, '#5FD3F3', 'Money'], opening: [PlaylistAddCheckOutlinedIcon, '#976BFF', 'Money'], register: [RequestQuoteOutlinedIcon, '#4DB6AC', 'Money'], tds: [PercentOutlinedIcon, '#F5A300', 'Money'],
+  invoices: [ReceiptLongOutlinedIcon, '#FFC400', 'Money'], ledgers: [AccountBalanceOutlinedIcon, '#5FD3F3', 'Money'], opening: [PlaylistAddCheckOutlinedIcon, '#976BFF', 'Money'], register: [RequestQuoteOutlinedIcon, '#4DB6AC', 'Payment activity'], tds: [PercentOutlinedIcon, '#F5A300', 'Money'],
   inspections: [FactCheckOutlinedIcon, '#33CC55', 'Operations'], tickets: [BuildOutlinedIcon, '#FF5D5D', 'Operations'], messages: [ChatBubbleOutlineOutlinedIcon, '#FF7FB6', 'Operations'], exits: [MeetingRoomOutlinedIcon, '#FF9E4A', 'Operations'],
   owners: [PeopleAltOutlinedIcon, '#0EA5A5', 'People & admin'], access: [AdminPanelSettingsOutlinedIcon, '#93A8B8', 'People & admin'], trash: [DeleteOutlineOutlinedIcon, '#93A8B8', 'People & admin'],
 }
-const GROUP_ORDER = ['Portfolio', 'Money', 'Operations', 'People & admin']
+const GROUP_ORDER = ['Portfolio', 'Money', 'Operations', 'People & admin', 'Payment activity']
 const BADGE_TONE = { messages: 'warn', tickets: 'warn', inspections: 'warn', exits: 'ok', invoices: 'ok', sites: 'ok' }
 /** The role's modules, grouped in GROUP_ORDER (items keep their own order inside a group). */
 function railGroups() {
@@ -397,13 +397,14 @@ export default function AppShell({ children }) {
   const desktop = useMediaQuery('(min-width:861px)') // GateBook's DESKTOP_MIN
   const r = role()
   normalizeRoute()
+  const wide = UI.route === 'register' // Register invoice uses the whole width
   return (
     <Box sx={{ display: 'flex', minHeight: '100dvh', alignItems: 'stretch' }}>
       {desktop ? <DesktopRail /> : null}
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         {r.kind !== 'none' ? (desktop ? <TopBar /> : <PhoneChrome />) : null}
-        <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: 1600, mx: 'auto', boxSizing: 'border-box', px: { xs: 1.75, md: 2.5 }, pt: { xs: 2, md: 2.5 }, pb: { xs: 'calc(96px + env(safe-area-inset-bottom,0px))', md: 3 } }}>
-          <Box sx={{ maxWidth: 1280, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 2.5, '&>*': { minWidth: 0 } }}>{children}</Box>
+        <Box component="main" sx={{ flex: 1, width: '100%', maxWidth: wide ? 'none' : 1600, mx: 'auto', boxSizing: 'border-box', px: { xs: 1.75, md: 2.5 }, pt: { xs: 2, md: 2.5 }, pb: { xs: 'calc(96px + env(safe-area-inset-bottom,0px))', md: 3 } }}>
+          <Box sx={{ maxWidth: wide ? 'none' : 1280, mx: 'auto', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 2.5, '&>*': { minWidth: 0 } }}>{children}</Box>
         </Box>
       </Box>
     </Box>

@@ -55,6 +55,21 @@ test('an invoice goes to AIMS with the key, the source and the signed-in name', 
   assert.equal(await form.getAll('files')[1].text(), '%PDF-1.4 2')
 })
 
+test('only an administrator can delete an invoice', async () => {
+  const del = async h => { const r = await fetch(base + '/register-invoice/delete', { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ no: 'SO/1', source: 'other', by: 'Someone Else' }) }); return { status: r.status, body: await r.json() } }
+  answer = [200, { ok: true, no: 'SO/1' }]; seen.length = 0
+  assert.equal((await del({})).status, 401)
+  await User.updateOne({ email: 'admin@trustlab.example' }, { role: 'staff' })
+  try { assert.equal((await del(auth())).status, 403) } finally { await User.updateOne({ email: 'admin@trustlab.example' }, { role: 'admin' }) }
+  assert.equal(seen.length, 0)
+  assert.equal((await del(auth())).status, 200)
+  const { url, key, form } = seen[0]
+  assert.deepEqual([url, key, form.get('source'), form.get('no')], ['/api/export/invoices/delete/', 'the-key', 'trustspace', 'SO/1'])
+  assert.ok(form.get('by') && form.get('by') !== 'Someone Else')
+  answer = [409, { ok: false, error: 'SO/1 cannot be deleted' }]
+  assert.deepEqual([(await del(auth())).status, (await del(auth())).body.error], [409, 'SO/1 cannot be deleted'])
+})
+
 test('an invoice without a readable file is not sent', async () => {
   seen.length = 0
   assert.equal((await send([])).status, 422)

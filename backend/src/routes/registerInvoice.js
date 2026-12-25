@@ -10,6 +10,7 @@
  *   GET  /api/register-invoice/list?offset&limit&q  what this application raised, with its status now
  *   GET  /api/register-invoice/file?key=          one attachment
  *   POST /api/register-invoice/submit             multipart: id, data (JSON), files[]
+ *   POST /api/register-invoice/delete             {no}: administrators only; AIMS refuses once LedgerTrace has it
  */
 import express, { Router } from 'express'
 import { env } from '../config/env.js'
@@ -23,6 +24,7 @@ const MAX_BODY = '55mb' // five files of 10 MB, which is what AIMS accepts
 
 const conf = () => env.registerInvoice
 const maySubmit = (req, res, next) => next() // requireAuth has already refused view-only accounts
+const mayDelete = (req, res, next) => (req.user.role === 'admin' ? next() : fail(res, 403, 'Only an administrator can delete an invoice'))
 
 const fail = (res, status, error, more) => res.status(status).json({ ok: false, error, ...more })
 
@@ -92,6 +94,14 @@ router.post('/submit', maySubmit, express.raw({ type: 'multipart/form-data', lim
   body.append('data', String(form.get('data') || '{}'))
   for (const f of files) body.append('files', f, f.name)
   return pass(res, await ask(res, 'submit', { body, seconds: 120 }))
+}))
+
+router.post('/delete', mayDelete, wrap(async (req, res) => {
+  const body = new FormData()
+  body.append('source', SOURCE)
+  body.append('no', String(req.body?.no || ''))
+  body.append('by', String(req.user.name || req.user.email || ''))
+  return pass(res, await ask(res, 'delete', { body, seconds: 60 }))
 }))
 
 // eslint-disable-next-line no-unused-vars
