@@ -166,6 +166,7 @@
       opener = null;
     }
     function onKey(e) {
+      if (e.key === 'Escape' && !layer.firstChild) { var pk = view.querySelector('.ri-pick-b[aria-expanded="true"]'); if (pk) { e.stopPropagation(); openPick(null); pk.focus(); } return; }
       if (!layer.firstChild) return;
       if (e.key === 'Escape') { e.stopPropagation(); closeLayer(); return; }
       if (e.key !== 'Tab') return;
@@ -247,7 +248,7 @@
               + '" title="Open ' + esc(clip.name) + '" aria-label="Open ' + esc(clip.name) + '">' + icon('clip') + (r.docs.length > 1 ? r.docs.length : '') + '</button>' : '')
               + '</span><small>' + fmtD(r.invDate) + '</small></td>'
             + '<td data-l="Provider"><strong>' + esc(r.provider) + '</strong><small>' + esc([r.head, r.itemName].filter(Boolean).join(' \u00b7 ')) + '</small></td>'
-            + '<td data-l="Purchase order">' + (r.po ? '<span class="ri-mono">' + esc(r.po) + '</span>' : '<span class="ri-dim">\u2014</span>') + '</td>'
+            + '<td data-l="Purchase order">' + (r.po ? '<span class="ri-mono">' + r.po.split(', ').map(esc).join('<br>') + '</span>' : '<span class="ri-dim">\u2014</span>') + '</td>'
             + '<td data-l="Amount" class="n"><strong>' + inr(r.net) + '</strong><small>' + (r.tax ? 'incl. ' + inr(r.tax) + ' GST' : 'no GST') + '</small></td>'
             + '<td data-l="For">' + esc(r.scope === 'Branch' ? r.branch || '\u2014' : 'Company-wide') + '<small>' + esc(r.dept || '') + '</small></td>'
             + '<td data-l="Created">' + fmtD(r.createdAt) + ' <span class="ri-dim">' + fmtT(r.createdAt) + '</span><small>' + esc(r.by) + '</small></td>'
@@ -270,8 +271,8 @@
         ['Approved by procurement', r.step >= 3 ? 'Booked in AIMS' : 'One approval in AIMS'],
         ['In LedgerTrace', lt.invoice ? lt.invoice + (lt.stage_name || lt.payment_status ? ' \u00b7 ' + (lt.stage_name || lt.payment_status) : '') : 'Sent by procurement after approval'],
         ['Paid', lt.paid ? [fmtD(lt.paid_date), lt.utr || lt.txn_id ? 'UTR ' + (lt.utr || lt.txn_id) : ''].filter(Boolean).join(' \u00b7 ') : 'Paid from LedgerTrace']];
-      var rows = [['Invoice date', fmtD(r.invDate)], ['Payment due', fmtD(r.dueDate)], ['Billing period', r.period], ['Purchase order', r.po],
-        ['Expense head', r.head], ['Item', r.itemName], ['Service in AIMS', r.service], ['Department', r.dept],
+      var rows = [['Invoice date', fmtD(r.invDate)], ['Payment due', fmtD(r.dueDate)], ['Billing period', r.period], ['Purchase order', (r.pos || []).length > 1 ? r.pos.map(function (p) { return p.no + ' (' + inr(p.amount) + ')'; }).join(', ') : r.po],
+        ['Expense head', r.head], ['Item', r.itemName], ['Service in AIMS', (r.lines || []).length > 1 ? r.lines.map(function (l) { return l.name + ' ' + l.svc + ' (' + inr(l.net) + ')'; }).join(', ') : r.service], ['Department', r.dept],
         ['For', r.scope === 'Branch' ? r.branch : 'Company-wide'], ['Delivery / service location', r.deliveryLoc], ['GSTIN', r.gstin],
         ['GL account', r.glCode], ['SAC code', r.sac], ['Note', r.note]].filter(function (x) { return x[1] && x[1] !== '\u2014'; });
       openLayer('<aside class="ri-drawer" role="dialog" aria-modal="true" aria-label="Invoice ' + esc(r.invNo) + '"><header><div><small>' + esc(r.provider) + '</small><h2>' + esc(r.invNo || r.no) + '</h2></div>'
@@ -297,7 +298,7 @@
       }
       openLayer('<div class="ri-dialog fail" role="alertdialog" aria-modal="true" aria-label="Delete this invoice?"><div class="ri-dialog-i">' + icon('trash') + '</div><h3>Delete this invoice?</h3>'
         + '<div class="ri-dialog-b"><p>' + name + ', ' + inr(r.net) + '. It leaves this list and AIMS stops processing <span class="ri-nb">' + esc(r.no) + '</span>' + (r.srn && r.step >= 2 ? ' and <span class="ri-nb">' + esc(r.srn.no) + '</span>' : '') + '.'
-        + (r.po && r.step ? ' ' + inr(r.net) + ' goes back to <span class="ri-nb">' + esc(r.po) + '</span>.' : '') + ' This cannot be undone.</p><p class="ri-dialog-e" role="alert" hidden></p></div>'
+        + (r.po && r.step ? ((r.pos || []).length > 1 ? r.pos : [{ no: r.po, amount: r.net }]).map(function (p) { return ' ' + inr(p.amount) + ' goes back to <span class="ri-nb">' + esc(p.no) + '</span>.'; }).join('') : '') + ' This cannot be undone.</p><p class="ri-dialog-e" role="alert" hidden></p></div>'
         + '<div class="ri-dialog-a"><button type="button" class="ri-btn" data-act="close" data-first>Keep it</button><button type="button" class="ri-btn danger solid" data-drop="' + esc(r.no) + '">' + icon('trash') + '<span>Delete</span></button></div></div>', 'center');
     }
     function drop(no, btn) {
@@ -349,7 +350,7 @@
 
     /* ============================================================== form */
     function blankForm() {
-      return { id: newId(), mode: '', svc: null, provider: '', po: '', touched: {}, v: {
+      return { id: newId(), mode: '', svc: null, svcs: [], fresh: false, line: {}, provider: '', pos: [], share: {}, touched: {}, v: {
         invNo: '', invDate: '', dueDate: '', note: '', periodFrom: today(), periodTo: '', qty: '1', amount: '', tax: '',
         type: 'Bill', head: '', itemName: '', dept: '', scope: 'Branch', branch: '', deliveryLoc: '', payMode: 'Arrears', payDays: '0',
         cycle: 'Monthly', cycleN: '1', stdQty: '1', stdRate: '', stdTaxPct: '0', escPct: '', escNext: '', escEvery: '12',
@@ -371,7 +372,7 @@
     }
     /* the parts of the form: [key, label, icon, the fields it holds] */
     var PARTS = [['who', 'Provider', 'building', ['provider', 'svc']], ['po', 'Purchase order', 'cart', ['po']],
-      ['inv', 'Invoice', 'invoice', ['head', 'branch', 'invNo', 'invDate', 'stdRate', 'amount', 'periodFrom']], ['file', 'Invoice file', 'clip', ['files']]];
+      ['inv', 'Invoice', 'invoice', ['head', 'branch', 'invNo', 'invDate', 'stdRate', 'amount', 'lines', 'periodFrom']], ['file', 'Invoice file', 'clip', ['files']]];
     function drawSteps(list) {
       var box3 = q('.steps'); if (!box3) return;
       var ok = list.filter(function (x) { return x[2]; }).length, pct = Math.round(ok / list.length * 100), now = true;
@@ -379,12 +380,12 @@
       PARTS.forEach(function (p, i) {
         var mine = list.filter(function (x) { return p[3].indexOf(x[0]) >= 0; });
         var done = !!F.mode && mine.length > 0 && mine.every(function (x) { return x[2]; }), b = box3.children[i];
-        if (p[0] === 'po') done = !!F.po;
+        if (p[0] === 'po') done = F.pos.length > 0 && !(F.mode && poProblem());
         b.classList.toggle('done', done); b.classList.toggle('on', !done && now); if (!done) now = false;
         b.disabled = !view.querySelector('[data-sec="' + p[0] + '"]'); b.setAttribute('aria-label', p[1] + (done ? ', complete' : ', to fill in'));
       });
       list.length && [].forEach.call(view.querySelectorAll('[data-sec]'), function (s) {
-        var k = s.getAttribute('data-sec'), keys = k === 'what' ? ['head', 'branch'] : (PARTS.filter(function (p) { return p[0] === k; })[0] || [0, 0, 0, []])[3].filter(function (n) { return n !== 'head' && n !== 'branch'; });
+        var k = s.getAttribute('data-sec'), keys = k === 'what' ? ['head', 'branch'].concat(F.mode === 'many' ? ['stdRate'] : []) : (PARTS.filter(function (p) { return p[0] === k; })[0] || [0, 0, 0, []])[3].filter(function (n) { return n !== 'head' && n !== 'branch' && !(n === 'stdRate' && F.mode === 'many'); });
         var mine = list.filter(function (x) { return keys.indexOf(x[0]) >= 0; });
         s.classList.toggle('done', mine.length > 0 && mine.every(function (x) { return x[2]; }));
       });
@@ -413,7 +414,7 @@
           '<div class="ri-grid"><div class="ri-field w2" data-field="provider"><label for="ri-provider">Provider <em aria-hidden="true">*</em></label>'
           + '<div class="ri-combo"><input id="ri-provider" data-f="provider" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="ri-provider-list" autocomplete="off" placeholder="Type a name or GSTIN">'
           + icon('down') + '<ul id="ri-provider-list" role="listbox" hidden></ul></div></div>'
-          + '<div class="ri-field w2" data-field="svc"><label for="ri-svc">Service <em aria-hidden="true">*</em></label><select id="ri-svc" data-f="svc" disabled><option value="">Choose a provider first</option></select></div></div>'
+          + '<div class="ri-field w2" data-field="svc"><label for="ri-svc">Service <em aria-hidden="true">*</em></label><div data-slot="svcpick">' + picker('svc', [], [], 'Choose a provider first', true) + '</div></div></div>'
           + '<div class="ri-slot" data-slot="svc"></div>', 'top', 'who')
         + '<div data-slot="powrap" hidden>' + section('cart', 'Purchase order', 'This provider\u2019s orders with a balance left', '<div data-slot="po"></div>', '', 'po') + '</div>'
         + '<div data-slot="rest" hidden></div></div>'
@@ -423,6 +424,27 @@
       F.lim = { files: lim.files || 5, bytes: lim.bytes || 5242880, types: lim.types || ['pdf', 'jpg', 'jpeg', 'png'] };
       combo(); recalc(); f('provider').focus({ preventScroll: true });
     }
+
+    /* a drop-down of tick boxes: [[value, text, small text]]. One or many can be chosen. */
+    function picker(n, list, on, hint, off) {
+      return '<div class="ri-pick" data-pick="' + n + '"><button type="button" class="ri-pick-b" id="ri-' + n + '" aria-haspopup="true" aria-expanded="false"' + (off ? ' disabled' : '') + '><span></span>' + icon('down') + '</button>'
+        + '<div class="ri-pick-l" role="group" aria-label="' + (n === 'svc' ? 'Services' : 'Purchase orders') + '" data-hint="' + esc(hint) + '" hidden>' + list.map(function (o) {
+          return '<label><input type="checkbox" data-tick="' + n + '" value="' + esc(o[0]) + '"' + (on.indexOf(o[0]) >= 0 ? ' checked' : '') + '><span><b>' + esc(o[1]) + '</b>' + (o[2] ? '<small>' + esc(o[2]) + '</small>' : '') + '</span></label>'; }).join('')
+        + '<div class="ri-pick-f"><small>Tick one or more</small><button type="button" class="ri-btn" data-act="picked">Done</button></div></div></div>';
+    }
+    function drawPick(n) {
+      var w = view.querySelector('[data-pick="' + n + '"]'); if (!w) return;
+      var names = [].map.call(w.querySelectorAll('input:checked'), function (i) { return i.parentNode.querySelector('b').textContent; });
+      var l = w.querySelector('.ri-pick-b span'); l.textContent = names.length > 1 ? names.length + ' chosen: ' + names.join(', ') : names[0] || w.querySelector('.ri-pick-l').getAttribute('data-hint');
+      l.parentNode.classList.toggle('none', !names.length); l.parentNode.title = names.join(', ');
+    }
+    function openPick(w) {                                     /* null closes whichever is open */
+      [].forEach.call(view.querySelectorAll('[data-pick]'), function (x) {
+        var on = x === w, sec = x.closest('.ri-sec'); x.querySelector('.ri-pick-l').hidden = !on;
+        x.querySelector('.ri-pick-b').setAttribute('aria-expanded', on); if (sec) sec.classList.toggle('picking', on); });
+      if (w) { var i = w.querySelector('input:checked') || w.querySelector('input'); if (i) i.focus({ preventScroll: true }); }
+    }
+    function ticked(n) { return [].map.call(view.querySelectorAll('[data-tick="' + n + '"]:checked'), function (i) { return i.value; }); }
 
     /* the provider box: type to filter, arrows and Enter to choose */
     function combo() {
@@ -461,13 +483,10 @@
         var li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(hits[+li.getAttribute('data-i')]); } });
     }
     function setProvider(p) {
-      F.provider = p.name; F.gst = p; F.v.gstin = p.gstin || ''; F.po = ''; F.svc = null; F.mode = ''; bad('provider', false);
-      var mine = (M.services || []).filter(function (s) { return s.provider === p.name; }), sel = f('svc');
-      sel.disabled = false;
-      sel.innerHTML = (mine.length ? '<option value="">Choose the service this invoice is for</option>' : '')
-        + mine.map(function (s) { return '<option value="' + esc(s.no) + '">' + esc((s.itemName || s.head) + ' \u00b7 ' + (s.scope === 'Branch' ? s.branch : 'Company-wide') + ' \u00b7 ' + s.cycleLabel + ' \u00b7 ' + s.no) + '</option>'; }).join('')
-        + '<option value="__new">Something else: a new service</option>';
-      sel.value = mine.length ? '' : '__new';
+      F.provider = p.name; F.gst = p; F.v.gstin = p.gstin || ''; F.pos = []; F.share = {}; F.svcs = []; F.svc = null; F.fresh = false; F.line = {}; F.mode = ''; bad('provider', false);
+      var mine = (M.services || []).filter(function (s) { return s.provider === p.name; });
+      q('[data-slot="svcpick"]').innerHTML = picker('svc', mine.map(function (s) { return [s.no, s.itemName || s.head, [s.scope === 'Branch' ? s.branch : 'Company-wide', s.cycleLabel, s.no].join(' \u00b7 ')]; })
+        .concat([[NEWSVC, 'Something else: a new service', 'AIMS adds it to its catalogue']]), mine.length ? [] : [NEWSVC], 'Choose the services this invoice is for');
       q('[data-slot="powrap"]').hidden = false;
       loadPos(); setService();
     }
@@ -477,25 +496,51 @@
         if (dead || !F || seq !== posSeq) return;
         POS = b.pos || []; posState = 'ok';
         /* an order that has gone must be chosen again; a provider with none starts on "No purchase order" */
-        if (F.po && F.po !== NOPO && !po()) F.po = ''; else if (!POS.length) F.po = NOPO;
+        F.pos = F.pos.filter(function (n) { return n === NOPO || POS.some(function (p) { return p.no === n; }); });
+        if (!POS.length) F.pos = [NOPO];
         drawPo(); recalc();
       }).catch(function (err) { if (dead || !F || seq !== posSeq) return; posState = 'fail:' + err.message; drawPo(); recalc(); });
     }
     var NOPO = '__none';                                      /* chosen on purpose: the invoice has no order */
-    function po() { return POS.filter(function (p) { return p.no === F.po; })[0] || null; }
+    var NEWSVC = '__new';
+    /* the orders chosen, in the order they were ticked */
+    function pos() { return F.pos.map(function (n) { return POS.filter(function (p) { return p.no === n; })[0]; }).filter(Boolean); }
+    /* what each order takes of the invoice: what was typed, and the rest in the order they were ticked */
+    function shares() {
+      var list = pos(), net = money().net;
+      if (list.length < 2) return list.map(function (p) { return { p: p, amount: net }; });
+      var rest = r2(net - list.reduce(function (t, p) { return t + (F.share[p.no] == null ? 0 : r2(F.share[p.no])); }, 0));
+      return list.map(function (p) {
+        if (F.share[p.no] != null) return { p: p, amount: r2(F.share[p.no]) };
+        var a = Math.max(0, Math.min(p.balance, rest)); rest = r2(rest - a); return { p: p, amount: a };
+      });
+    }
+    /* why the orders cannot take this invoice, or '' */
+    function poProblem() {
+      var s = shares(), net = money().net, sum = r2(s.reduce(function (t, x) { return t + x.amount; }, 0)), i, x;
+      if (!s.length || !net) return '';
+      if (s.length > 1) for (i = 0; i < s.length; i++) if (s[i].p.mode === 'Advanced') return s[i].p.no + ' is an advance order. An invoice against an advance can have no other purchase order.';
+      for (i = 0; i < s.length; i++) { x = s[i]; if (x.amount > x.p.balance + 0.5) return (s.length > 1 ? 'Its share is ' : 'This invoice is ') + inr(x.amount) + ' but only ' + inr(x.p.balance) + ' is left on ' + x.p.no + '. Lower the amount or choose ' + (s.length > 1 ? 'one more' : 'another') + ' order.'; }
+      if (s.length < 2) return '';
+      if (net - sum > 0.5) return inr(net - sum) + ' of this invoice is not on any order. Tick one more order or change the shares.';
+      if (sum - net > 0.5) return 'The orders add up to ' + inr(sum - net) + ' more than the invoice. Change the shares.';
+      for (i = 0; i < s.length; i++) if (s[i].amount <= 0) return 'Nothing is on ' + s[i].p.no + '. Enter its share of this invoice, or untick it.';
+      return '';
+    }
     function drawPo() {
       var s = q('[data-slot="po"]'); if (!s) return;
       if (posState === 'load') { s.innerHTML = '<div class="ri-line"><span class="ri-spin"></span>Looking for this provider\u2019s purchase orders</div>'; return; }
       var fail = posState.indexOf('fail') === 0, note = '';
       if (fail) note = '<div class="ri-note fail">' + icon('alert') + '<div>Purchase orders could not be loaded. ' + esc(posState.slice(5)) + '. <button type="button" class="ri-a" data-act="pos">Try again</button></div></div>';
       else if (!POS.length) note = '<div class="ri-line">' + icon('info') + 'This provider has no purchase order with a balance left.</div>';
-      s.innerHTML = '<div class="ri-field" data-field="po"><label for="ri-po">Purchase order <em aria-hidden="true">*</em></label><select id="ri-po" data-f="po" aria-required="true">'
-        + opts([[NOPO, 'No purchase order']].concat(POS.map(function (p) { return [p.no, p.no + ' \u00b7 ' + inr(p.balance) + ' left of ' + inr(p.value) + (p.date ? ' \u00b7 ' + fmtD(p.date) : '')]; })), F.po, F.po === NOPO && !POS.length ? '' : 'Choose a purchase order') + '</select></div>' + note + '<div data-slot="meter"></div>';
-      drawMeter();
+      s.innerHTML = '<div class="ri-field" data-field="po"><label for="ri-po">Purchase order <em aria-hidden="true">*</em></label>'
+        + picker('po', [[NOPO, 'No purchase order', '']].concat(POS.map(function (p) { return [p.no, p.no, inr(p.balance) + ' left of ' + inr(p.value) + (p.date ? ' \u00b7 ' + fmtD(p.date) : '') + (p.mode === 'Advanced' ? ' \u00b7 advance' : '')]; })), F.pos, 'Choose the purchase orders') + '</div>' + note + '<div data-slot="meter"></div>';
+      drawPick('po'); drawMeter();
     }
     function drawMeter() {
       var s = q('[data-slot="meter"]'); if (!s) return;
-      var p = po(); if (!p) { s.innerHTML = ''; return; }
+      var all = pos(), p = all[0]; if (!p) { s.innerHTML = ''; s.removeAttribute('data-for'); return; }
+      if (all.length > 1) return drawShares(s, all);
       if (s.getAttribute('data-for') !== p.no || !s.firstChild) {
         s.setAttribute('data-for', p.no);
         s.innerHTML = '<div class="ri-meter"><div class="ri-meter-n"><div><small>Order value</small><b>' + inr(p.value) + '</b></div><div><small>Already invoiced</small><b>' + inr(p.used) + '</b></div>'
@@ -513,19 +558,47 @@
       s.querySelector('.used').style.width = u + '%';
       s.querySelector('.this').style.width = Math.min(100 - u, net / p.value * 100) + '%';
       s.querySelector('[data-m="bar"]').setAttribute('aria-label', inr(p.used + net) + ' of ' + inr(p.value) + ' used');
-      var a = s.querySelector('.ri-over'), text = over ? 'This invoice is ' + inr(net) + ' but only ' + inr(p.balance) + ' is left on ' + p.no + '. Lower the amount or choose another order.' : '';
+      warn(s);
+    }
+    function warn(s) {
+      var a = s.querySelector('.ri-over'), text = poProblem();
       if (a.textContent !== text) a.innerHTML = text ? icon('alert') + '<span>' + esc(text) + '</span>' : '';
+    }
+    /* several orders: how much of the invoice each one takes */
+    function drawShares(s, all) {
+      var key = all.map(function (p) { return p.no; }).join('|');
+      if (s.getAttribute('data-for') !== key || !s.firstChild) {
+        s.setAttribute('data-for', key);
+        s.innerHTML = '<div class="ri-meter"><table class="ri-split"><thead><tr><th>Purchase order</th><th class="n">Left on it</th><th class="n">This invoice</th><th class="n">Left after</th></tr></thead><tbody>'
+          + all.map(function (p, i) { return '<tr><td data-l="Purchase order"><b class="ri-mono">' + esc(p.no) + '</b>' + (p.items && p.items.length ? '<small>' + esc(p.items.slice(0, 3).join(', ')) + '</small>' : '') + '</td><td data-l="Left on it" class="n">' + inr(p.balance) + '</td>'
+            + '<td data-l="This invoice" class="n"><div class="ri-pre"><span>\u20b9</span><input data-share="' + esc(p.no) + '" inputmode="decimal" autocomplete="off" aria-label="Amount of this invoice on ' + esc(p.no) + '"></div></td><td data-l="Left after" class="n"><b data-after="' + i + '"></b></td></tr>'; }).join('')
+          + '</tbody></table><p>Filled in the order you ticked them. Change a share if the bill says otherwise.</p><div class="ri-over" role="alert"></div></div>';
+      }
+      shares().forEach(function (x, i) {
+        var box4 = s.querySelectorAll('[data-share]')[i], after = s.querySelector('[data-after="' + i + '"]'), over = x.amount > x.p.balance + 0.5;
+        if (document.activeElement !== box4) box4.value = x.amount || '';
+        after.textContent = (over ? '\u2212' : '') + inr(Math.abs(x.p.balance - x.amount)); after.className = over ? 'no' : '';
+      });
+      s.firstChild.classList.toggle('over', !!poProblem()); warn(s);
     }
 
     function setService() {
-      var v = f('svc').value, old = F.mode, rest = q('[data-slot="rest"]');
-      F.svc = (M.services || []).filter(function (s) { return s.no === v; })[0] || null;
-      F.mode = F.svc ? 'svc' : v === '__new' ? 'new' : ''; bad('svc', false);
-      ['periodTo', 'dueDate'].forEach(function (k) { delete F.touched[k]; });
+      var old = F.mode, was = F.svc, rest = q('[data-slot="rest"]'), v = ticked('svc');
+      if (was && old === 'svc') F.line[was.no] = { amount: F.v.amount, tax: F.v.tax };
+      F.fresh = v.indexOf(NEWSVC) >= 0;
+      /* kept in the order they were ticked: the first gives the period and the terms */
+      F.svcs = F.svcs.filter(function (s) { return v.indexOf(s.no) >= 0; });
+      (M.services || []).forEach(function (s) { if (v.indexOf(s.no) >= 0 && F.svcs.indexOf(s) < 0) F.svcs.push(s); });
+      F.svcs.forEach(function (s) { F.line[s.no] = F.line[s.no] || { amount: String(s.amount || ''), tax: String(s.tax || 0) }; });
+      F.svc = F.svcs[0] || null;
+      F.mode = F.svcs.length + (F.fresh ? 1 : 0) > 1 ? 'many' : F.svc ? 'svc' : F.fresh ? 'new' : ''; bad('svc', false); drawPick('svc');
+      if (was !== F.svc) ['periodTo', 'dueDate'].forEach(function (k) { delete F.touched[k]; });
       if (F.svc) {
         var s = F.svc;
-        Object.assign(F.v, { periodFrom: s.periodFrom || today(), periodTo: s.periodTo || '', dueDate: s.dueDate || '', qty: String(s.stdQty || 1), amount: String(s.amount || ''), tax: String(s.tax || 0) });
-        q('[data-slot="svc"]').innerHTML = '<div class="ri-facts">' + icon('link') + [['Head', s.head], ['For', (s.scope === 'Branch' ? s.branch : 'Company-wide') + (s.dept ? ' \u00b7 ' + s.dept : '')], ['Location', s.deliveryLoc], ['Cycle', s.cycleLabel],
+        Object.assign(F.v, was === s ? {} : { periodFrom: s.periodFrom || today(), periodTo: s.periodTo || '', dueDate: s.dueDate || '', qty: String(s.stdQty || 1) }, F.line[s.no]);
+        q('[data-slot="svc"]').innerHTML = F.mode === 'many' ? '<div class="ri-note">' + icon('info') + '<div>One invoice for ' + (F.svcs.length + (F.fresh ? 1 : 0)) + ' services: AIMS keeps it as one order with a line for each. Enter each amount below.</div></div>'
+          + F.svcs.filter(function (x) { return x.rise; }).map(function (x) { return '<div class="ri-note">' + icon('trend') + '<div>' + esc(x.itemName || x.head) + ': the agreed rise of ' + esc(x.rise.pct) + '% falls due by this period, ' + inr(x.rise.from) + ' becomes ' + inr(x.rise.to) + '.</div></div>'; }).join('')
+          : '<div class="ri-facts">' + icon('link') + [['Head', s.head], ['For', (s.scope === 'Branch' ? s.branch : 'Company-wide') + (s.dept ? ' \u00b7 ' + s.dept : '')], ['Location', s.deliveryLoc], ['Cycle', s.cycleLabel],
           ['Terms', s.payMode + (s.payDays ? ' + ' + s.payDays + ' days' : '')], ['TDS', s.tdsRate ? s.tdsRate + '%' + (s.tdsSection ? ' \u00b7 ' + s.tdsSection : '') : 'Nil'], ['GL', s.glCode], ['SAC', s.sac], ['Last order', s.lastSO]]
           .filter(function (x) { return x[1]; }).map(function (x) { return '<span><small>' + x[0] + '</small>' + esc(x[1]) + '</span>'; }).join('') + '</div>'
           + (s.rise ? '<div class="ri-note">' + icon('trend') + '<div>The agreed rise of ' + esc(s.rise.pct) + '% falls due by this period: ' + inr(s.rise.from) + ' becomes ' + inr(s.rise.to) + '.</div></div>' : '');
@@ -544,26 +617,47 @@
       return own.concat(central, st.filter(function (s) { return own.indexOf(s) < 0 && central.indexOf(s) < 0; }))
         .map(function (s) { return [s.name, s.name + (s.branch ? ' \u00b7 ' + s.branch : '')]; });
     }
+    function lineTable() {
+      return '<div class="ri-field" data-field="lines"><table class="ri-split"><thead><tr><th>Service</th><th class="n">Amount before GST</th><th class="n">GST</th><th class="n">Total</th></tr></thead><tbody>'
+        + F.svcs.map(function (s, i) {
+          var n = esc(s.itemName || s.head), l = F.line[s.no], inp = function (k, t) { return '<div class="ri-pre"><span>\u20b9</span><input data-line="' + esc(s.no) + '" data-k="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(l[k]) + '" aria-label="' + t + ' of ' + n + '"></div>'; };
+          return '<tr><td data-l="Service"><b>' + n + '</b><small>' + esc((s.scope === 'Branch' ? s.branch : 'Company-wide') + ' \u00b7 ' + s.no) + '</small></td><td data-l="Amount before GST" class="n">' + inp('amount', 'Amount') + '</td><td data-l="GST" class="n">' + inp('tax', 'GST') + '</td><td data-l="Total" class="n"><b data-net="' + i + '"></b></td></tr>'; }).join('')
+        + (F.fresh ? '<tr><td data-l="Service"><b>The new service</b><small>From its quantity and price above</small></td><td data-l="Amount before GST" class="n" data-new="amount"></td><td data-l="GST" class="n" data-new="tax"></td><td data-l="Total" class="n"><b data-new="net"></b></td></tr>' : '')
+        + '</tbody></table><div class="ri-over" role="alert" data-tds></div></div>';
+    }
+    function drawLines() {
+      if (F.mode !== 'many') return;
+      F.svcs.forEach(function (s, i) { var c = q('[data-net="' + i + '"]'), l = F.line[s.no]; if (c) c.textContent = inr(r2(l.amount) + r2(l.tax)); });
+      if (F.fresh) { var n = newMoney(); [['amount', n.amount], ['tax', n.tax], ['net', n.amount + n.tax]].forEach(function (x) { var c = q('[data-new="' + x[0] + '"]'); if (c) c.textContent = inr(x[1]); }); }
+      var t = q('[data-tds]'), text = tdsProblem(); if (t && t.textContent !== text) t.innerHTML = text ? icon('alert') + '<span>' + esc(text) + '</span>' : '';
+    }
+    /* one bill is booked with one TDS rate, in AIMS and in LedgerTrace */
+    function tdsProblem() {
+      if (F.mode !== 'many') return '';
+      var kinds = uniq(F.svcs.map(function (s) { return tdsWord(s.tdsRate, s.tdsSection); }).concat(F.fresh ? [tdsWord(F.v.tdsRate, F.v.tdsSection)] : []));
+      return kinds.length > 1 ? 'These services have different TDS (' + kinds.join(' and ') + '). One invoice is booked with one TDS rate, so ' + (F.fresh ? 'set the same TDS on the new service or ' : '') + 'untick one.' : '';
+    }
+    function tdsWord(rate, sec) { return +rate ? +rate + '%' + (sec ? ' ' + sec : '') : 'no TDS'; }
     function drawRest() {
-      var O = M.options || {}, isNew = F.mode === 'new', h = '';
-      if (isNew) h += section('tool', 'What it is for', 'The expense and the branch it belongs to', '<div class="ri-grid">'
+      var O = M.options || {}, isNew = F.fresh, many = F.mode === 'many', h = '';
+      var price = field({ n: 'stdQty', l: 'Quantity', req: 1, mode: 'decimal' }) + field({ n: 'stdRate', l: 'Unit price', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'stdTaxPct', l: 'GST %', mode: 'decimal' })
+        + field({ n: 'cycle', l: 'Billing cycle', o: O.cycles || ['Monthly'] }) + field({ n: 'cycleN', l: 'Months in a cycle', mode: 'numeric', c: 'cyc' });
+      if (isNew) h += section('tool', many ? 'The new service' : 'What it is for', 'The expense and the branch it belongs to', '<div class="ri-grid">'
         + field({ n: 'head', l: 'Expense head', req: 1, o: (M.heads || []).map(function (x) { return x.name; }), b: 'Choose' })
         + field({ n: 'itemName', l: 'Item name', p: 'What this one is', max: 60 })
         + field({ n: 'type', l: 'Type', o: O.serviceTypes || ['Bill'] })
         + field({ n: 'dept', l: 'Department', o: M.depts, b: 'Choose' })
         + field({ n: 'scope', l: 'Scope', o: [['Branch', 'One branch'], ['Company', 'Company-wide']] })
         + field({ n: 'branch', l: 'Branch', req: 1, o: branches(), b: 'Choose' })
-        + field({ n: 'deliveryLoc', l: 'Delivery / service location', w: 2, o: places(), b: 'Choose' }) + '</div>', '', 'what');
+        + field({ n: 'deliveryLoc', l: 'Delivery / service location', w: 2, o: places(), b: 'Choose' }) + (many ? price : '') + '</div>', '', 'what');
       h += section('invoice', 'Invoice', 'As printed on the provider\u2019s bill', '<div class="ri-grid">'
         + field({ n: 'invNo', l: 'Invoice number', req: 1, max: 60, p: 'As printed on the bill' })
         + field({ n: 'invDate', l: 'Invoice date', req: 1, t: 'date', top: today() })
-        + (isNew
-          ? field({ n: 'stdQty', l: 'Quantity', req: 1, mode: 'decimal' }) + field({ n: 'stdRate', l: 'Unit price', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'stdTaxPct', l: 'GST %', mode: 'decimal' })
-            + field({ n: 'cycle', l: 'Billing cycle', o: O.cycles || ['Monthly'] }) + field({ n: 'cycleN', l: 'Months in a cycle', mode: 'numeric', c: 'cyc' })
+        + (many ? '' : isNew ? price
           : field({ n: 'amount', l: 'Amount before GST', req: 1, mode: 'decimal', pre: '\u20b9' }) + field({ n: 'tax', l: 'GST amount', mode: 'decimal', pre: '\u20b9' }) + field({ n: 'qty', l: 'Quantity', mode: 'decimal' }))
         + field({ n: 'periodFrom', l: 'Period from', req: 1, t: 'date' }) + field({ n: 'periodTo', l: 'Period to', t: 'date' })
         + field({ n: 'dueDate', l: 'Payment due', t: 'date', h: 'From the terms. Change it if the bill says otherwise.' })
-        + field({ n: 'note', l: 'Note', w: 2, max: 300 }) + '</div>', '', 'inv');
+        + field({ n: 'note', l: 'Note', w: 2, max: 300 }) + '</div>' + (many ? lineTable() : ''), '', 'inv');
       if (isNew) h += '<details class="ri-card ri-more"><summary><span class="ri-badge">' + icon('percent') + '</span><div><h2>Terms, tax and escalation</h2><p>Filled from the expense head. Open to change.</p></div>' + icon('down', 'turn') + '</summary><div class="ri-sec-b"><div class="ri-grid">'
         + field({ n: 'payMode', l: 'Paid', o: O.payModes || ['Arrears'], h: 'Advance: due from the period start. Arrears: from its end.' }) + field({ n: 'payDays', l: 'Credit days', mode: 'numeric' })
         + field({ n: 'glCode', l: 'GL account' }) + field({ n: 'sac', l: 'SAC code' })
@@ -585,7 +679,7 @@
     }
     /* what one field shows or allows because of another */
     function sync() {
-      if (F.mode !== 'new') return;
+      if (!F.fresh) return;
       q('[data-field="branch"]').hidden = F.v.scope !== 'Branch';
       q('.cyc').hidden = F.v.cycle !== 'Custom';
     }
@@ -593,10 +687,14 @@
       if (F.svc) return F.svc.months || 1;
       return { Quarterly: 3, 'Half-Yearly': 6, Yearly: 12, Custom: Math.max(1, Math.floor(+F.v.cycleN || 1)) }[F.v.cycle] || 1;
     }
+    function newMoney() { var v = F.v, a = r2((+v.stdQty || 0) * (+v.stdRate || 0)); return { amount: a, tax: r2(a * (+v.stdTaxPct || 0) / 100) }; }
     function money() {
       var v = F.v, a, t;
       if (F.mode === 'svc') { a = r2(v.amount); t = r2(v.tax); }
-      else if (F.mode === 'new') { a = r2((+v.stdQty || 0) * (+v.stdRate || 0)); t = r2(a * (+v.stdTaxPct || 0) / 100); }
+      else if (F.mode) {
+        var n = F.fresh ? newMoney() : { amount: 0, tax: 0 };
+        a = r2(F.svcs.reduce(function (x, s) { return x + r2(F.line[s.no].amount); }, n.amount)); t = r2(F.svcs.reduce(function (x, s) { return x + r2(F.line[s.no].tax); }, n.tax));
+      }
       else { a = 0; t = 0; }
       var tds = Math.round(a * (+(F.svc ? F.svc.tdsRate : v.tdsRate) || 0) / 100);
       return { amount: a, tax: t, net: r2(a + t), tds: tds, payable: r2(a + t - tds) };
@@ -613,15 +711,16 @@
       dl.innerHTML = [['Amount', inr(m.amount)], ['GST', inr(m.tax)], ['Invoice total', inr(m.net), 'tot'], ['TDS', m.tds ? '\u2212' + inr(m.tds) : inr(0)], ['Payable', inr(m.payable)], ['Due', F.mode ? fmtD(F.v.dueDate) : '\u2014']]
         .map(function (x) { return '<div class="' + (x[2] || '') + '"><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('');
       if (F.last !== m.net) { if (F.last != null) dl.querySelector('.tot dd').className = 'tick'; F.last = m.net; }
-      drawMeter(); drawNeed();
+      drawLines(); drawMeter(); drawNeed();
     }
-    function over() { var p = po(); return !!p && money().net > p.balance + 0.5; }
+    function over() { return !!poProblem() || !!tdsProblem(); }
     /* [field, label, done]: what must be there before it can go */
     function needs() {
-      var v = F.v, n = [['provider', 'Provider', F.provider], ['svc', 'Service', F.mode], ['po', 'Purchase order', F.po]];
-      if (F.mode === 'new') { n.push(['head', 'Expense head', v.head]); if (v.scope === 'Branch') n.push(['branch', 'Branch', v.branch]); }
+      var v = F.v, n = [['provider', 'Provider', F.provider], ['svc', 'Service', F.mode], ['po', 'Purchase order', F.pos.length]];
+      if (F.fresh) { n.push(['head', 'Expense head', v.head]); if (v.scope === 'Branch') n.push(['branch', 'Branch', v.branch]); }
       n.push(['invNo', 'Invoice number', v.invNo.trim()], ['invDate', 'Invoice date', v.invDate && v.invDate <= today()],
-        [F.mode === 'new' ? 'stdRate' : 'amount', 'Amount', money().amount > 0], ['periodFrom', 'Period', v.periodFrom], ['files', 'Invoice file', FILES.length]);
+        F.mode === 'many' ? ['lines', 'Amounts', F.svcs.every(function (s) { return +F.line[s.no].amount > 0 && +(F.line[s.no].tax || 0) >= 0; })] : [F.fresh ? 'stdRate' : 'amount', 'Amount', money().amount > 0], ['periodFrom', 'Period', v.periodFrom], ['files', 'Invoice file', FILES.length]);
+      if (F.mode === 'many' && F.fresh) n.push(['stdRate', 'New service price', newMoney().amount > 0]);
       return n;
     }
     function drawNeed() {
@@ -632,7 +731,7 @@
       b.disabled = busy || !F.mode;
       b.classList.toggle('wait', left > 0 || over());
     }
-    function bad(n, on) { var w = view.querySelector('[data-field="' + n + '"]'); if (w) { w.classList.toggle('bad', !!on); var i = w.querySelector('input,select'); if (i) i.setAttribute('aria-invalid', on ? 'true' : 'false'); } }
+    function bad(n, on) { var w = view.querySelector('[data-field="' + n + '"]'); if (w) { w.classList.toggle('bad', !!on); var i = w.querySelector('.ri-pick-b,input,select'); if (i) i.setAttribute('aria-invalid', on ? 'true' : 'false'); } }
 
     /* ------------------------------------------------------------- files */
     function addFiles(list) {
@@ -656,9 +755,13 @@
 
     /* ------------------------------------------------------------ submit */
     function payload() {
-      var v = F.v, common = { provider: F.provider, po: F.po === NOPO ? '' : F.po, invNo: v.invNo.trim(), invDate: v.invDate, periodFrom: v.periodFrom, periodTo: v.periodTo,
+      var v = F.v, s = shares(), common = { provider: F.provider, po: s.map(function (x) { return x.p.no; }).join(', '), invNo: v.invNo.trim(), invDate: v.invDate, periodFrom: v.periodFrom, periodTo: v.periodTo,
         dueDate: F.touched.dueDate ? v.dueDate : '', note: v.note };
-      if (F.svc) return Object.assign(common, { svc: F.svc.no, head: F.svc.head, itemName: F.svc.itemName, branch: F.svc.scope === 'Branch' ? F.svc.branch : '', qty: v.qty, amount: v.amount, tax: v.tax || '0' });
+      if (s.length > 1) common.pos = s.map(function (x) { return { no: x.p.no, amount: x.amount }; });
+      if (F.mode === 'many') Object.assign(common, { svcs: F.svcs.map(function (x) { return { no: x.no, amount: r2(F.line[x.no].amount), tax: r2(F.line[x.no].tax), qty: x.stdQty || 1 }; }), newSvc: F.fresh,
+        svc: F.svcs.map(function (x) { return x.no; }).join(', ') });
+      if (F.svc && !F.fresh && F.mode === 'many') return common;
+      if (F.mode === 'svc') return Object.assign(common, { svc: F.svc.no, head: F.svc.head, itemName: F.svc.itemName, branch: F.svc.scope === 'Branch' ? F.svc.branch : '', qty: v.qty, amount: v.amount, tax: v.tax || '0' });
       return Object.assign(common, { type: v.type, head: v.head, itemName: v.itemName.toUpperCase(), dept: v.dept, scope: v.scope, branch: v.scope === 'Branch' ? v.branch : '', deliveryLoc: v.deliveryLoc,
         payMode: v.payMode, payDays: v.payDays, cycle: v.cycle, cycleN: String(v.cycle === 'Custom' ? months() : 1), cycleUnit: 'months', stdQty: v.stdQty, stdRate: v.stdRate, stdTaxPct: v.stdTaxPct,
         escPct: v.escPct, escNext: v.escNext, escEvery: v.escEvery, glCode: v.glCode, sac: v.sac, gstin: v.gstin.toUpperCase(), tdsRate: v.tdsRate, tdsSection: v.tdsSection, taxType: v.taxType });
@@ -669,12 +772,11 @@
       needs().forEach(function (x) { bad(x[0], !x[2]); });
       if (miss.length) {
         var w = view.querySelector('[data-field="' + miss[0][0] + '"]');
-        if (w) { w.scrollIntoView({ block: 'center', behavior: 'smooth' }); var i = w.querySelector('input,select'); if (i) i.focus({ preventScroll: true }); }
+        if (w) { w.scrollIntoView({ block: 'center', behavior: 'smooth' }); var i = w.querySelector('.ri-pick-b,input,select'); if (i) i.focus({ preventScroll: true }); }
         toast('Still needed: ' + miss.map(function (x) { return x[0] === 'invDate' && F.v.invDate ? 'an invoice date that is not in the future' : x[1].toLowerCase(); }).join(', '), 'fail'); return;
       }
       if (over()) {
-        var p = po();
-        alertBox('More than the purchase order has left', '<p>This invoice is <b>' + inr(money().net) + '</b>. <b>' + esc(p.no) + '</b> has <b>' + inr(p.balance) + '</b> left of ' + inr(p.value) + '.</p><p>Lower the amount, choose another order, or go on without one.</p>');
+        alertBox(poProblem() ? (pos().length > 1 ? 'Check the purchase orders' : 'More than the purchase order has left') : 'These services cannot share an invoice', '<p>' + esc(poProblem() || tdsProblem()) + '</p>');
         return;
       }
       var fd = new FormData(); fd.append('id', F.id); fd.append('data', JSON.stringify(payload()));
@@ -692,7 +794,7 @@
         var unsure = !r || !x.status || r.unsure;
         alertBox(unsure ? 'No answer from the server' : 'The invoice was not registered',
           '<p>' + esc(words(x.status, r)) + '.</p><p>' + (unsure ? 'It may still have been saved. Press Register invoice again: it cannot be entered twice.' : 'Nothing you entered is lost.') + '</p>', unsure ? 'warn' : 'fail');
-        if (!unsure && F.po) loadPos();
+        if (!unsure && pos().length) loadPos();
       };
       ready().then(function () {
         if (dead || F !== sent) return;
@@ -702,18 +804,19 @@
       });
     }
     function done(r) {
-      var m = money(), name = F.provider, num = F.v.invNo.trim(), p = po();
+      var m = money(), name = F.provider, num = F.v.invNo.trim(), used = shares();
       M = null;                                               /* the service has moved to its next cycle */
       F = null; filter = ''; query = '';
       view.innerHTML = '<div class="ri-card ri-done"><svg width="80" height="80" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="36"/><path d="M24 41l11 11 21-23"/></svg>'
         + '<h2>Invoice registered</h2><p>' + esc(name) + ' \u00b7 ' + esc(num) + ' \u00b7 ' + inr(m.net) + '</p><div class="ri-ticket"><small>AIMS service order</small><b class="ri-mono">' + esc(r.no) + '</b></div>'
-        + (p ? '<p class="ri-dim">' + esc(p.no) + ': ' + (p.balance - m.net <= 0.5 ? 'fully invoiced' : inr(p.balance - m.net) + ' left') + '</p>' : '')
+        + used.map(function (x) { return '<p class="ri-dim">' + esc(x.p.no) + ': ' + (x.p.balance - x.amount <= 0.5 ? 'fully invoiced' : inr(x.p.balance - x.amount) + ' left') + '</p>'; }).join('')
         + '<div class="ri-done-a"><button type="button" class="ri-btn" data-act="new">' + icon('plus') + '<span>Register another</span></button><button type="button" class="ri-btn primary" data-act="list" data-first>See its status</button></div></div>';
       q('[data-first]').focus(); el.scrollIntoView({ block: 'start' });
     }
 
     /* ------------------------------------------------------------ events */
     function onClick(e) {
+      var inPick = e.target.closest('[data-pick]'); if (!inPick) openPick(null);
       var t = e.target.closest('button,[data-row]'); if (!t || !box.contains(t)) return;
       if (t.hasAttribute('data-file')) return openFile(t.getAttribute('data-file'), t.getAttribute('data-name'));
       if (t.hasAttribute('data-del')) return askDelete(t.getAttribute('data-del'));
@@ -722,13 +825,15 @@
       if (t.hasAttribute('data-row')) return openRow(t.getAttribute('data-row'));
       if (t.hasAttribute('data-tab')) { filter = t.getAttribute('data-tab'); return drawRows(); }
       if (t.hasAttribute('data-go')) {
-        var part = q('[data-sec="' + t.getAttribute('data-go') + '"]'), first = part && part.querySelector('input,select');
+        var part = q('[data-sec="' + t.getAttribute('data-go') + '"]'), first = part && part.querySelector('.ri-pick-b:not([disabled]),input,select');
         if (part) { part.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (first) first.focus({ preventScroll: true }); }
         return;
       }
       if (t.hasAttribute('data-unfile')) { FILES.splice(+t.getAttribute('data-unfile'), 1); drawFiles(); return drawNeed(); }
+      if (t.classList.contains('ri-pick-b')) return openPick(t.getAttribute('aria-expanded') === 'true' ? null : inPick);
       var act = t.getAttribute('data-act');
-      if (act === 'close') closeLayer();
+      if (act === 'picked') { openPick(null); inPick.querySelector('.ri-pick-b').focus(); }
+      else if (act === 'close') closeLayer();
       else if (act === 'new') showForm();
       else if (act === 'reload') loadList();
       else if (act === 'more') { t.disabled = true; loadList(true); }
@@ -742,9 +847,22 @@
       var t = e.target;
       if (t.getAttribute('data-act') === 'search') {
         clearTimeout(searchTimer); searchTimer = setTimeout(function () { query = t.value.trim(); loadList(); }, 350); return; }
-      var n = t.getAttribute && t.getAttribute('data-f'); if (!n || !F || n === 'provider') return;
-      if (n === 'svc') { if (e.type === 'change') setService(); return; }
-      if (n === 'po') { F.po = t.value; bad('po', false); recalc(); return; }
+      if (!F || !t.getAttribute) return;
+      if (t.hasAttribute('data-tick')) {
+        if (e.type !== 'change') return;
+        if (t.getAttribute('data-tick') === 'svc') return setService();
+        /* "No purchase order" and an order exclude each other */
+        if (t.checked) [].forEach.call(view.querySelectorAll('[data-tick="po"]'), function (i) { if ((i.value === NOPO) !== (t.value === NOPO)) i.checked = false; });
+        var now = ticked('po'); F.pos = F.pos.filter(function (x) { return now.indexOf(x) >= 0; });
+        now.forEach(function (x) { if (F.pos.indexOf(x) < 0) F.pos.push(x); });
+        F.share = {}; bad('po', false); drawPick('po'); recalc(); return;
+      }
+      if (t.hasAttribute('data-share')) {
+        if (t.value.trim() === '') delete F.share[t.getAttribute('data-share')]; else if (e.type === 'input') F.share[t.getAttribute('data-share')] = t.value;
+        recalc(); return;
+      }
+      if (t.hasAttribute('data-line')) { F.line[t.getAttribute('data-line')][t.getAttribute('data-k')] = t.value; bad('lines', false); recalc(); return; }
+      var n = t.getAttribute('data-f'); if (!n || n === 'provider') return;
       if (e.type === 'change' && F.v[n] === t.value) return;
       F.v[n] = t.value; bad(n, false);
       if (n === 'periodTo' || n === 'dueDate') F.touched[n] = !!t.value;
@@ -759,6 +877,8 @@
       sync(); recalc();
     }
     function onSubmit(e) { e.preventDefault(); submit(); }
+    function outside(e) { if (F && !box.contains(e.target)) openPick(null); }
+    document.addEventListener('mousedown', outside);
     box.addEventListener('click', onClick);
     box.addEventListener('input', onInput);
     box.addEventListener('change', onInput);
@@ -767,7 +887,7 @@
     showList(); loadList();
     return { destroy: function () {
       dead = true; watch.disconnect(); clearTimeout(searchTimer);
-      document.removeEventListener('keydown', onKey, true); closeLayer(); el.innerHTML = '';
+      document.removeEventListener('keydown', onKey, true); document.removeEventListener('mousedown', outside); closeLayer(); el.innerHTML = '';
     } };
   }
 
