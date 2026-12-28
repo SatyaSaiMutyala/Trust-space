@@ -52,6 +52,11 @@ import HomeWorkOutlinedIcon from '@mui/icons-material/HomeWorkOutlined'
 import PersonOutlineOutlinedIcon from '@mui/icons-material/PersonOutlineOutlined'
 import FolderOpenOutlinedIcon from '@mui/icons-material/FolderOpenOutlined'
 import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined'
+import BusinessOutlinedIcon from '@mui/icons-material/BusinessOutlined'
+import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined'
+import EngineeringOutlinedIcon from '@mui/icons-material/EngineeringOutlined'
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
 import { UI, APP, emit, role, isOwner, frFull, go, toast, useStore } from '../../store/store'
 import { newLease, newInvoice, newTicket } from '../../store/actions'
 import { meIsCoShare } from '../../domain/lease'
@@ -84,11 +89,25 @@ const MOD = {
   owners: [PeopleAltOutlinedIcon, '#0EA5A5', 'People & admin'], access: [AdminPanelSettingsOutlinedIcon, '#93A8B8', 'People & admin'], trash: [DeleteOutlineOutlinedIcon, '#93A8B8', 'People & admin'],
 }
 const GROUP_ORDER = ['Portfolio', 'Money', 'Operations', 'People & admin', 'Payment activity']
+/** Icon and colour of each fold-out group in the rail (AIMS NAV groups). */
+const GROUP_ICON = {
+  Portfolio: [BusinessOutlinedIcon, '#12C48B'], Money: [AccountBalanceWalletOutlinedIcon, '#FFC400'], Operations: [EngineeringOutlinedIcon, '#FF5D5D'],
+  'People & admin': [ShieldOutlinedIcon, '#93A8B8'], 'Payment activity': [RequestQuoteOutlinedIcon, '#4DB6AC'],
+}
+/** Home pages sit on their own at the top of the rail, like AIMS's MLD and My Queue. */
+const SOLO = new Set(['overview', 'o-home'])
 const BADGE_TONE = { 'bills-elec': 'warn', 'bills-water': 'warn', 'bills-other': 'warn', messages: 'warn', tickets: 'warn', inspections: 'warn', exits: 'ok', invoices: 'ok', sites: 'ok' }
-/** The role's modules, grouped in GROUP_ORDER (items keep their own order inside a group). */
+const groupOf = k => MOD[k]?.[2] || 'Portfolio'
+/** The role's modules for the rail: home pages as single rows first, then each group with its pages (items keep their
+ *  own order). A group holding one page is shown as that page on its own. */
 function railGroups() {
   const items = navItems(); const out = []
-  for (const g of GROUP_ORDER) { const rows = items.filter(([k]) => (MOD[k]?.[2] || 'Portfolio') === g); if (rows.length) out.push([g, rows]) }
+  for (const it of items) if (SOLO.has(it[0])) out.push({ solo: it })
+  for (const g of GROUP_ORDER) {
+    const rows = items.filter(([k]) => !SOLO.has(k) && groupOf(k) === g)
+    if (rows.length === 1) out.push({ solo: rows[0] })
+    else if (rows.length) out.push({ g, rows })
+  }
   return out
 }
 
@@ -121,30 +140,47 @@ function CountDot({ count, tone }) {
   return <Box component="span" sx={{ position: 'absolute', top: -3, right: -3, width: 8, height: 8, borderRadius: '50%', bgcolor: tone === 'warn' ? GOLD : '#12C48B', boxShadow: '0 0 0 2px #0E3529' }} />
 }
 
-function RailGroup({ label, open }) {
-  if (!open) return <Box sx={{ mx: 1.5, my: 1.25, borderTop: '1px solid rgba(255,255,255,.09)' }} />
-  return <Box sx={{ px: 1.25, pt: 2, pb: .75, fontFamily: MONO, fontWeight: 600, fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: RAIL_MUTED, whiteSpace: 'nowrap' }}>{label}</Box>
-}
-
-/** Rail row (AIMS nav row): coloured icon tile + uppercase label + count. Active = sky-blue tint with a bar in the
- *  item's own colour on the left. Collapsed (`open` false): the icon tile only. */
-function RailLink({ k, label, open, count, current }) {
-  const [IconC, color] = MOD[k] || [DashboardOutlinedIcon, '#7FB3FF']
-  const tone = BADGE_TONE[k] || 'ok'
+/** Top-level rail row (AIMS `.rail-grp` / `.rl.solo`): coloured icon tile + uppercase label + count, and a chevron
+ *  that turns when a group is open. Lit (sky-blue tint and a bar in its own colour) when it is the current page or
+ *  an open group. Collapsed (`open` false): the icon tile only, tinted when it holds the current page. */
+function RailRow({ icon: IconC, color, label, open, count, tone = 'ok', lit, here, expanded, onClick, page }) {
+  const group = expanded !== undefined
   return (
-    <Box component="button" type="button" onClick={() => go(k)} aria-current={current ? 'page' : undefined} aria-label={open ? undefined : label} title={open ? undefined : label}
+    <Box component="button" type="button" onClick={onClick} aria-current={page && here ? 'page' : undefined} aria-expanded={group && open ? expanded : undefined}
+      aria-label={open ? undefined : label} title={open ? undefined : label}
       sx={{
         '--ic': color, all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', position: 'relative', display: 'flex', alignItems: 'center', gap: 1.5,
         px: open ? 1.25 : 0, py: open ? .75 : .5, mb: '3px', minHeight: 44, justifyContent: open ? 'flex-start' : 'center', borderRadius: '10px', border: '1px solid transparent', color: RAIL_INK, transition: 'background-color .12s ease',
-        '&:hover': { backgroundColor: 'rgba(255,255,255,.07)' }, '&:focus-visible': { outline: `2px solid ${GOLD}`, outlineOffset: -2 },
-        ...(current ? (open
-          ? { backgroundColor: 'rgba(46,177,255,.16)', borderColor: 'rgba(46,177,255,.35)', color: '#fff', '&::before': { content: '""', position: 'absolute', left: -9, top: 6, bottom: 6, width: 4, borderRadius: '0 4px 4px 0', backgroundColor: 'var(--ic)' } }
-          : { '& .rail-ico': { backgroundColor: 'color-mix(in srgb, var(--ic) 26%, transparent)' } }) : {}),
+        '&:hover': { backgroundColor: 'rgba(255,255,255,.07)', '& .rail-ico': { filter: 'brightness(1.32) saturate(1.2)' } }, '&:focus-visible': { outline: `2px solid ${GOLD}`, outlineOffset: -2 },
+        ...(open && lit ? { backgroundColor: 'rgba(46,177,255,.16)', borderColor: 'rgba(46,177,255,.35)', color: '#fff', '&::before': { content: '""', position: 'absolute', left: -9, top: 8, bottom: 8, width: 4, borderRadius: '0 4px 4px 0', backgroundColor: 'var(--ic)' } } : {}),
+        ...(here && !(open && lit) ? { '& .rail-ico': { backgroundColor: 'color-mix(in srgb, var(--ic) 26%, transparent)' } } : {}),
       }}>
       <Box className="rail-ico" sx={{ position: 'relative', width: 34, height: 34, flexShrink: 0, borderRadius: '9px', display: 'grid', placeItems: 'center', color: 'var(--ic)', backgroundColor: 'rgba(255,255,255,.06)', filter: 'brightness(1.18) saturate(1.15)', '& .MuiSvgIcon-root': { fontSize: 19 } }}>
         <IconC />{!open ? <CountDot count={count} tone={tone} /> : null}
       </Box>
-      {open ? <><Box component="span" sx={{ flex: 1, fontSize: 11, fontWeight: 600, letterSpacing: '.9px', textTransform: 'uppercase', lineHeight: 1.25, textAlign: 'left', overflowWrap: 'anywhere' }}>{label}</Box><CountBadge count={count} tone={tone} /></> : null}
+      {open ? <>
+        <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 11, fontWeight: 600, letterSpacing: '.9px', textTransform: 'uppercase', lineHeight: 1.25, textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</Box>
+        <CountBadge count={count} tone={tone} />
+        {group ? <ChevronRightIcon sx={{ fontSize: 16, flex: 'none', color: '#7FA397', transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} /> : null}
+      </> : null}
+    </Box>
+  )
+}
+
+/** A page inside an open group (AIMS `.rail-sub .rl`): small coloured icon, sentence-case label, count. */
+function RailKid({ k, label, count, current }) {
+  const [IconC, color] = MOD[k] || [DashboardOutlinedIcon, '#7FB3FF']
+  return (
+    <Box component="button" type="button" onClick={() => go(k)} aria-current={current ? 'page' : undefined}
+      sx={{
+        all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 1.25, pl: '30px', pr: 1.5, py: 1, minHeight: 36,
+        fontSize: 12, fontWeight: current ? 600 : 500, letterSpacing: '.25px', color: current ? '#2EB1FF' : '#C4D8D0', transition: 'color .15s, background-color .15s',
+        '&:hover': { color: current ? '#2EB1FF' : '#fff', backgroundColor: 'rgba(255,255,255,.04)', '& .kid-ico': { filter: 'brightness(1.38) saturate(1.25)' } },
+        '&:focus-visible': { outline: `2px solid ${GOLD}`, outlineOffset: -2 },
+      }}>
+      <IconC className="kid-ico" sx={{ fontSize: 16, flex: 'none', color: current ? '#2EB1FF' : color, filter: 'brightness(1.22) saturate(1.18)' }} />
+      <Box component="span" sx={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', textAlign: 'left' }}>{label}</Box>
+      <CountBadge count={count} tone={BADGE_TONE[k] || 'ok'} />
     </Box>
   )
 }
@@ -269,6 +305,16 @@ function DesktopRail() {
   const [hover, setHover] = useState(false)
   const open = pinned || hover
   const counts = navCounts()
+  /* Groups fold out one by one and stay as they were left. The group holding a page opens when you go to that page,
+     never on page load, so a refresh does not come back with a menu hanging open (AIMS openGroupFor). */
+  const [openG, setOpenG] = useState(() => new Set())
+  const [seen, setSeen] = useState(UI.route)
+  if (seen !== UI.route) {
+    setSeen(UI.route)
+    const k = UI.route === 'property' ? (isOwner() ? 'o-home' : 'properties') : UI.route
+    if (MOD[k] && !SOLO.has(k) && !openG.has(groupOf(k))) setOpenG(new Set(openG).add(groupOf(k)))
+  }
+  const toggleGroup = g => setOpenG(s => { const n = new Set(s); if (n.has(g)) n.delete(g); else n.add(g); return n })
   const togglePin = () => { setPinned(p => { try { localStorage.setItem(PIN_KEY, p ? '0' : '1') } catch { /* storage blocked: keep it for this visit only */ } return !p }); setHover(false) }
   return (
     <Box sx={{ width: pinned ? RAIL_WIDTH : RAIL_COLLAPSED, flexShrink: 0, transition: 'width .16s ease' }}>
@@ -285,12 +331,26 @@ function DesktopRail() {
           ) : null}
         </Box>
         <Box sx={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', px: 1.25, pt: 1.5, pb: 1, scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } }}>
-          {railGroups().map(([g, rows]) => (
-            <Box key={g}>
-              <RailGroup label={g} open={open} />
-              {rows.map(([k, l]) => <RailLink key={k} k={k} label={l} open={open} count={counts[k]} current={isCurrent(k)} />)}
-            </Box>
-          ))}
+          {railGroups().map(item => {
+            if (item.solo) {
+              const [k, l] = item.solo; const [IconC, color] = MOD[k] || [DashboardOutlinedIcon, '#7FB3FF']; const cur = isCurrent(k)
+              return <RailRow key={k} page icon={IconC} color={color} label={l} open={open} count={counts[k]} tone={BADGE_TONE[k]} lit={cur} here={cur} onClick={() => go(k)} />
+            }
+            const { g, rows } = item; const [IconC, color] = GROUP_ICON[g] || [DashboardOutlinedIcon, '#7FB3FF']
+            const expanded = openG.has(g); const here = rows.some(([k]) => isCurrent(k))
+            const count = rows.reduce((s, [k]) => s + (counts[k] || 0), 0)
+            const tone = rows.some(([k]) => counts[k] && BADGE_TONE[k] === 'warn') ? 'warn' : 'ok'
+            return (
+              <Box key={g}>
+                <RailRow icon={IconC} color={color} label={g} open={open} count={expanded ? 0 : count} tone={tone} lit={expanded} here={here} expanded={expanded} onClick={() => toggleGroup(g)} />
+                {open && expanded ? (
+                  <Box role="group" aria-label={g} sx={{ m: '-1px 4px 6px', py: .5, borderRadius: '10px', bgcolor: 'rgba(0,0,0,.28)', overflow: 'hidden' }}>
+                    {rows.map(([k, l]) => <RailKid key={k} k={k} label={l} count={counts[k]} current={isCurrent(k)} />)}
+                  </Box>
+                ) : null}
+              </Box>
+            )
+          })}
         </Box>
         <RailFoot open={open} />
       </Box>
