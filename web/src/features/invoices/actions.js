@@ -23,11 +23,12 @@ export async function rejectInvoice(id, fd) {
   i.log = (i.log || []).concat({ at: nowISO(), by: actor(), text: 'Rejected: ' + i.reason }); await save('invoices', i)
 }
 
-export async function payInvoice(id, fd) {
+export async function payInvoice(id, fd, carried = []) {
   const i = S.invoices.find(x => x.id === id)
   Object.assign(i, { status: 'Paid', paidDate: fd.get('paidDate'), utr: fd.get('utr'), paidAmount: num(fd.get('paidAmount')), tdsDeducted: num(fd.get('tdsDeducted')) })
   i.log = (i.log || []).concat({ at: nowISO(), by: actor(), text: `Paid ${inr(i.paidAmount)} · UTR ${i.utr}${i.tdsDeducted ? ' · TDS ' + inr(i.tdsDeducted) : ''}` })
   await save('invoices', i)
+  for (const b of carried) await refreshRecord('invoices', b) // repair bills paid with this rent (marked by the API)
 }
 
 /**

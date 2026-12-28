@@ -45,7 +45,7 @@ export function rescope() {
   if (r.kind === 'owner') { COLS.forEach(c => S[c] = ALL[c]); S.invoices = ALL.invoices.filter(i => i.ownerId === r.ownerId); return }
   const mine = p => r.kind === 'franchisee' ? (p.managedBy === 'franchise' && p.partnerId === r.partnerId) : p.managedBy !== 'franchise'
   S.properties = ALL.properties.filter(mine); const ids = new Set(S.properties.map(p => p.id))
-  for (const c of ['leases', 'invoices', 'tickets', 'inspections', 'messages']) S[c] = ALL[c].filter(x => ids.has(x.propertyId))
+  for (const c of ['leases', 'invoices', 'connections', 'tickets', 'inspections', 'messages']) S[c] = ALL[c].filter(x => ids.has(x.propertyId))
   const own = new Set(S.properties.map(p => p.ownerId)); S.leases.forEach(L => (L.owners || []).forEach(o => own.add(o.ownerId)))
   S.owners = r.kind === 'franchisee' ? ALL.owners.filter(o => own.has(o.id) || o.partnerId === r.partnerId) : ALL.owners.filter(o => own.has(o.id) || (!ALL.properties.some(p => p.ownerId === o.id) && !o.partnerId))
   for (const c of ['sites', 'reqs', 'partners', 'tds', 'people']) S[c] = ALL[c]

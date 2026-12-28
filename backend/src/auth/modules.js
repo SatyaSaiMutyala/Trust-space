@@ -45,7 +45,7 @@ export function cleanPerms(p) {
 
 // collections every page reads for names: readable even with "none"
 const SHARED_READ = new Set(['properties', 'owners', 'leases', 'invoices', 'partners'])
-const RESOURCE = { properties: 'properties', leases: 'leases', owners: 'owners', invoices: 'invoices', tickets: 'tickets', messages: 'messages', inspections: 'inspections', sites: 'sites', reqs: 'sites', partners: 'sites', tds: 'tds', people: 'access' }
+const RESOURCE = { properties: 'properties', leases: 'leases', owners: 'owners', invoices: 'invoices', connections: 'invoices', tickets: 'tickets', messages: 'messages', inspections: 'inspections', sites: 'sites', reqs: 'sites', partners: 'sites', tds: 'tds', people: 'access' }
 
 /** Which module a request belongs to, or null when it is not a module (sign-in, files, health, the phone's combined screens). */
 export function moduleOf(req) {

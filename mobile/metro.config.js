@@ -12,6 +12,8 @@ const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
  */
 const config = {
   watchFolders: [path.resolve(__dirname, '../shared')],
+  // files in ../shared have no node_modules of their own: Babel's helpers (@babel/runtime) come from the app's
+  resolver: { nodeModulesPaths: [path.resolve(__dirname, 'node_modules')] },
 };
 
 module.exports = mergeConfig(getDefaultConfig(__dirname), config);

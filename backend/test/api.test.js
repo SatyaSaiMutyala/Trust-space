@@ -1761,3 +1761,66 @@ test('rent list: an Excel of the rent and maintenance due, advance and arrears, 
   const owner = await tokenFor('sr.kondapalli@example.com')
   assert.equal((await fetch(`${base}/invoices/rent-list`, { headers: { Authorization: 'Bearer ' + owner.accessToken } })).status, 403)
 })
+
+test('electricity, water and repair bills: amounts from readings, minimum and taxes; checks; returned to the owner and sent again', async () => {
+  const U = await import('../../shared/calc/utility.js')
+  // the maths: higher of (consumption + fixed + taxes) and the minimum, plus arrears
+  assert.equal(U.utilityBill({ open: 100, close: 200, rate: 10, fixed: 500, taxPct: 5, min: 0 }).total, 1575)
+  const low = U.utilityBill({ units: 5, rate: 60, fixed: 0, taxPct: 0, min: 600, arrears: 50 }, { basis: 'Shared meter' })
+  assert.equal(low.minApplied, true); assert.equal(low.total, 650)
+  assert.equal(U.utilityBill({ rate: 450 }, { basis: 'Flat monthly' }).total, 450)
+  assert.deepEqual(U.repairBill({ amount: 8400, gstPct: 18 }), { amount: 8400, gst: 1512, claim: 9912, approved: null, total: 9912 })
+
+  const owner = await tokenFor('sr.kondapalli@example.com')
+  const L = (await call('GET', '/leases', undefined, owner.accessToken)).body.data[0]
+  const pid = L.propertyId, oid = owner.user.ownerId || L.ownerId
+  // connections: staff only
+  assert.equal((await call('POST', '/connections', { propertyId: pid, kind: 'Electricity', no: 'X-1', basis: 'Board meter', rate: 9.5 }, owner.accessToken)).status, 403)
+  const c = await call('POST', '/connections', { propertyId: pid, kind: 'Electricity', provider: 'TGSPDCL', no: 'USC 1023 45871', basis: 'Board meter', rate: 9.5, fixed: 1000, min: 18000, taxPct: 5, openReading: 482100 })
+  assert.equal(c.status, 201)
+  assert.ok((await call('GET', '/connections', undefined, owner.accessToken)).body.data.some(x => x.id === c.body.data.id), 'the owner sees their connection')
+  // the owner lodges a bill: the server works out the amount, whatever was sent, with no GST or TDS
+  const reading = { connectionId: c.body.data.id, billNo: 'EB-2611', open: 482100, close: 483100, rate: 9.5, fixed: 1000, taxPct: 5, min: 18000, arrears: 0 }
+  const b = await call('POST', '/invoices', { number: 'EB/26-27/901', propertyId: pid, leaseId: L.id, ownerId: oid, type: 'Electricity', period: '2026-11', date: '2026-11-20', dueDate: '2026-12-04', base: 1, status: 'Verified', reading }, owner.accessToken)
+  assert.equal(b.status, 201, JSON.stringify(b.body))
+  assert.equal(b.body.data.base, 18000, 'the minimum applies: 1,000 kWh × 9.5 + 1,000 + 5% = 11,025 is below 18,000')
+  assert.equal(b.body.data.net, 18000); assert.equal(b.body.data.tds, 0); assert.equal(b.body.data.status, 'Submitted', 'an owner cannot lodge it as verified')
+  // checks: the opening reading matches the connection; a wrong rate fails
+  const ck = U.billChecks({ ...b.body.data, reading: { ...reading, rate: 11 } }, { invoices: [], connection: c.body.data })
+  assert.ok(ck.some(([k, t]) => k === 'warn' && /First bill/.test(t)), 'first bill: opening reading equals the connection’s, so only the take-over reminder')
+  assert.ok(ck.some(([k, t]) => k === 'bad' && /above the agreed rate/.test(t)))
+  // returned to the owner; they correct it and it goes back to awaiting verification
+  const id = b.body.data.id
+  assert.equal((await call('PATCH', `/invoices/${id}`, { status: 'Returned', reason: 'Attach the bill copy' })).status, 200)
+  const again = await call('PATCH', `/invoices/${id}`, { status: 'Approved', reading: { ...reading, close: 484500 } }, owner.accessToken)
+  assert.equal(again.status, 200, JSON.stringify(again.body)); assert.equal(again.body.data.status, 'Submitted')
+  assert.equal(again.body.data.base, Math.round((2400 * 9.5 + 1000) * 1.05), 'recalculated from the new reading')
+  // once verified the owner can no longer change it
+  await call('PATCH', `/invoices/${id}`, { status: 'Verified' })
+  assert.equal((await call('PATCH', `/invoices/${id}`, { note: 'x' }, owner.accessToken)).status, 403)
+  // a repair bill: claimed = amount + GST; the owner cannot set the approved amount; staff can
+  const r = await call('POST', '/invoices', { number: 'RB/26-27/901', propertyId: pid, leaseId: L.id, ownerId: oid, type: 'Other', period: '2026-12', date: '2026-12-10', dueDate: '2026-12-25', base: 1, repair: { category: 'Plumbing', work: 'Burst inlet pipe replaced', contractor: 'Sri Sai Plumbing', billNo: 'SSP/318', amount: 8400, gstPct: 18, approved: 99999 } }, owner.accessToken)
+  assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.data.base, 9912); assert.equal(r.body.data.repair.approved, null)
+  const ap = await call('PATCH', `/invoices/${r.body.data.id}`, { status: 'Verified', repair: { ...r.body.data.repair, approved: 9000, settle: 'Reimburse to owner' } })
+  assert.equal(ap.body.data.base, 9000); assert.equal(ap.body.data.net, 9000)
+  // a property with connections can't be deleted while they exist (the dependents rule), and connection numbers are unique
+  assert.equal((await call('POST', '/connections', { propertyId: pid, kind: 'Electricity', no: 'USC 1023 45871', basis: 'Board meter', rate: 9 })).status, 409)
+})
+
+test('a repair bill set to "Adjust against next rent" is paid with the owner’s next rent; a water ledger of its own', async () => {
+  const L = (await call('GET', '/leases?search=VZG')).body.data.find(l => l.status !== 'Draft') || (await call('GET', '/leases')).body.data.find(l => l.status !== 'Draft')
+  const oid = L.ownerId
+  const r = await call('POST', '/invoices', { number: 'RB/26-27/950', propertyId: L.propertyId, leaseId: L.id, ownerId: oid, type: 'Other', period: '2029-05', date: '2029-05-03', dueDate: '2029-05-20', base: 1, repair: { category: 'Painting', work: 'Damp patch repainted', contractor: 'Deccan Painters', billNo: 'DP/950', amount: 5000, gstPct: 0, approved: 4500, settle: 'Adjust against next rent' } })
+  assert.equal(r.status, 201, JSON.stringify(r.body)); assert.equal(r.body.data.net, 4500)
+  await call('PATCH', `/invoices/${r.body.data.id}`, { status: 'Approved' })
+  const rent = await call('POST', '/invoices', { number: 'ADJ/1', propertyId: L.propertyId, leaseId: L.id, ownerId: oid, type: 'Rent', period: '2029-06', date: '2029-06-01', dueDate: '2029-06-05', base: 20000, status: 'Approved' })
+  assert.equal(rent.status, 201, JSON.stringify(rent.body))
+  const net = rent.body.data.net
+  const paid = await call('PATCH', `/invoices/${rent.body.data.id}`, { status: 'Paid', paidDate: '2029-06-04', utr: 'UTR-ADJ', paidAmount: net + 4500, tdsDeducted: rent.body.data.tds })
+  assert.equal(paid.status, 200); assert.equal(paid.body.data.paidAmount, net, 'the rent keeps its own amount')
+  assert.deepEqual(paid.body.data.withBills.map(b => [b.number, b.amount]), [['RB/26-27/950', 4500]])
+  const bill = (await call('GET', `/invoices/${r.body.data.id}`)).body.data
+  assert.equal(bill.status, 'Paid'); assert.equal(bill.withRent, 'ADJ/1'); assert.equal(bill.utr, 'UTR-ADJ'); assert.equal(bill.paidAmount, 4500)
+  // water bills have their own ledger tab; Other no longer mixes them in
+  const w = await call('GET', `/ledgers?tab=Water&propertyId=${L.propertyId}&fy=all`); assert.equal(w.status, 200); assert.equal(w.body.data.tab, 'Water')
+})

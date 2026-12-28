@@ -110,7 +110,7 @@ export const noticeAddrOf = O => O.noticeSame === false && O.noticeAddr?.line ? 
 export function bankState(O) { if (!O.acctNo) return ['Bank details missing', 'bad']; if (O.bankPending) return ['Change awaiting verification', 'warn']; return O.bankVerified ? ['Verified', 'ok'] : ['Not verified', 'warn'] }
 
 /* ---------- ledgers ---------- */
-export const ledTypes = t => t === 'Other' ? ['Water', 'Other'] : [t]
+export const ledTypes = t => [t]
 export function fyStart(f) { return '20' + f.slice(0, 2) + '-04-01' }
 export function fyList(invs) { const set = new Set(invs.map(i => fy(i.date))); set.add(fy(TODAY)); return [...set].sort().reverse() }
 /* Ledgers, rent roll and rent status are computed by the API (GET /api/ledgers, /api/rent-roll, /api/rent-status). */

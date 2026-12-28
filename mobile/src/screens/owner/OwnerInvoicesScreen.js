@@ -9,8 +9,8 @@ import { Screen, AppText, ListRow, Chip, FilterChip, Button, SearchBar, FilterSh
 import { useList, useLookup, useAppSelector } from '../../store/hooks';
 import { useOneQuery, errorMessage, inr, perLabel, invState, todayISO } from '../../store/api';
 
-const TONE = { Paid: 'teal', Approved: 'teal', Verified: 'blue', Submitted: 'blue', Overdue: 'coral', Rejected: 'coral' };
-const LABEL = { Submitted: 'Sent', Verified: 'Checked', Approved: 'Approved', Paid: 'Paid', Overdue: 'Overdue', Rejected: 'Rejected' };
+const TONE = { Paid: 'teal', Approved: 'teal', Verified: 'blue', Submitted: 'blue', Overdue: 'coral', Rejected: 'coral', Returned: 'coral' };
+const LABEL = { Submitted: 'Sent', Verified: 'Checked', Approved: 'Approved', Paid: 'Paid', Overdue: 'Overdue', Rejected: 'Rejected', Returned: 'Sent back' };
 // quick status chips → server filters
 const STATES = [['all', 'All', {}], ['open', 'Waiting', { open: true }], ['overdue', 'Overdue', { overdue: true }], ['paid', 'Paid', { status: 'Paid' }], ['rejected', 'Sent back', { status: 'Rejected' }]];
 const SORTS = { newest: { sort: 'date', order: 'desc' }, oldest: { sort: 'date', order: 'asc' }, amount: { sort: 'net', order: 'desc' } };
@@ -41,7 +41,7 @@ export default function OwnerInvoicesScreen() {
       <View style={styles.pad}>
         <View style={styles.head}>
           <AppText variant="display" style={styles.title}>{cs ? 'Rent payments' : 'Invoices'}</AppText>
-          {cs ? null : <Button title="New invoice" variant="tonal" size="sm" icon="plus" onPress={() => nav.navigate('NewInvoice')} />}
+          {cs ? null : <View style={styles.acts}><Button title="Bill" variant="tonal" size="sm" icon="plus" onPress={() => nav.navigate('NewBill')} /><Button title="Invoice" variant="tonal" size="sm" icon="plus" onPress={() => nav.navigate('NewInvoice')} /></View>}
         </View>
         {cs ? <AppText variant="small" color="muted" style={styles.csNote}>Your share of the rent is generated as a payment each month, with TDS on your PAN, and paid to your bank.</AppText> : null}
         <SearchBar value={search} onChangeText={setSearch} placeholder="Search number, month, type or UTR" onFilter={cs ? undefined : () => setSheet(true)} filterCount={filterCount} style={styles.search} />
@@ -79,6 +79,7 @@ export default function OwnerInvoicesScreen() {
 }
 
 const styles = StyleSheet.create({
+  acts: { flexDirection: 'row', gap: s(8) },
   pad: { paddingHorizontal: s(20) },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: vs(14) },
   title: { flex: 1 },

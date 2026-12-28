@@ -13,7 +13,7 @@ export const linking = {
       Thread: 'thread/:id?', Tds: 'tds', InspectionHub: 'inspection/:id', InspectionItem: 'inspection/:id/item/:k', InspectionArea: 'inspection/:id/area/:sec', AreaPhotos: 'inspection/:id/photos',
       VideoRecording: 'inspection/:id/video', SignOff: 'inspection/:id/signoff', Properties: 'properties', SiteScouting: 'sites', Leases: 'leases',
       Exits: 'exits', Owners: 'owners', Invoices: 'staff-invoices', Deposits: 'deposits', OwnerLedgers: 'ledgers', Search: 'search',
-      Notifications: 'notifications', NewInvoice: 'owner/new-invoice', DepositRequest: 'owner/deposit/:id?',
+      Notifications: 'notifications', NewInvoice: 'owner/new-invoice', NewBill: 'owner/new-bill/:type?', DepositRequest: 'owner/deposit/:id?',
       RecordChallan: 'tds/challan', RaiseTicket: 'ticket/new', AddSite: 'site/new', OwnerLedger: 'owner/ledger', Agreements: 'owner/agreements', MyDetails: 'owner/details', DeleteAccount: 'account/delete',
     },
   },

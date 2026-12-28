@@ -15,6 +15,7 @@ import { models, toApi } from '../models/index.js'
 import { byPath, FIELD_LABELS } from '../resources/config.js'
 import { CHECKS } from '../resources/checks.js'
 import { DERIVE } from '../resources/derive.js'
+import { takeBillsForRent, markBillsPaid } from '../services/billSettle.js'
 import { buildListQuery, pageInfo } from '../utils/listQuery.js'
 import { ApiError, badRequest, notFound, conflict } from '../utils/ApiError.js'
 import { ok, created } from '../utils/respond.js'
@@ -146,6 +147,14 @@ export function crudController(cfg) {
     if (existing.termination?.closed) throw new ApiError(409, `Lease ${existing.ref} is terminated and locked.`, { code: 'locked' })
     if (body && body.termination !== undefined && JSON.stringify(body.termination) !== JSON.stringify(existing.termination)) throw new ApiError(409, 'Change the termination from the property’s Termination tab.', { code: 'use_termination' })
   }
+  /** Owners and their electricity, water and repair bills: changed only while waiting for checks or returned to them,
+   *  always going back to Submitted, and never with an approved amount of their own. */
+  const ownerBillGuard = (user, existing, body) => {
+    if (cfg.path !== 'invoices' || user.role !== 'owner' || !body || !['Electricity', 'Water', 'Other'].includes(body.type || existing?.type)) return
+    if (existing && !['Submitted', 'Returned'].includes(existing.status)) throw new ApiError(403, `This bill has already been ${String(existing.status).toLowerCase()}, so it can’t be changed. Message the facilities team if something is wrong.`, { code: 'forbidden' })
+    body.status = 'Submitted'
+    if (body.repair) body.repair = { ...body.repair, approved: existing?.repair?.approved ?? null, settle: existing?.repair?.settle || '' }
+  }
   /** Owners: nothing new or changed for a property whose lease termination is closed — their portal is read-only there. */
   const ownerClosedGuard = async (user, rec) => {
     if (user.role !== 'owner' || !rec?.propertyId || cfg.path === 'owners') return
@@ -191,10 +200,13 @@ export function crudController(cfg) {
       if (cfg.path === 'owners') body.vendorCode = await nextOwnerCode() // a new owner's Ledger Trace vendor code (OWN-0001)
       if (SERIAL[cfg.path]) { const f = SERIAL[cfg.path][0]; if (isBlank(body[f]) || await Model.exists({ [f]: body[f] }).setOptions({ withDeleted: true })) body[f] = await nextSerial() }
       await ownerClosedGuard(req.user, body)
+      ownerBillGuard(req.user, null, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       if (cfg.path === 'invoices') await oneInvoiceAMonth(body, id, null)
       const rec = stamp(await derive(cfg, body, null))
+      const carried = cfg.path === 'invoices' ? await takeBillsForRent(rec, null) : []
       await Model.create({ _id: id, ...rec })
+      await markBillsPaid(carried, rec, req.user.name || req.user.email)
       notify.afterSave(cfg.path, null, { id, ...rec }, req.user)
       return created(res, `${nameOf(rec)} created.`, { id, ...rec })
     },
@@ -215,15 +227,19 @@ export function crudController(cfg) {
       ltGuard(existing, body)
       termGuard(existing, body)
       if (existing) await ownerClosedGuard(req.user, existing)
+      ownerBillGuard(req.user, existing, body)
       validate(cfg, body); await checkRefs(cfg, body); await deepCheck(cfg, body); await checkUnique(cfg, body, id)
       if (cfg.path === 'invoices') await oneInvoiceAMonth(body, id, existing)
       const rec = stamp(await derive(cfg, body, existing), existing)
+      const carried = cfg.path === 'invoices' ? await takeBillsForRent(rec, existing) : []
       if (existing) {
         await Model.replaceOne({ _id: id }, rec)
+        await markBillsPaid(carried, rec, req.user.name || req.user.email)
         notify.afterSave(cfg.path, toApi(existing), { id, ...rec }, req.user)
         return ok(res, `${nameOf(rec)} updated.`, { id, ...rec })
       }
       await Model.create({ _id: id, ...rec })
+      await markBillsPaid(carried, rec, req.user.name || req.user.email)
       notify.afterSave(cfg.path, null, { id, ...rec }, req.user)
       return created(res, `${nameOf(rec)} created.`, { id, ...rec })
     },
@@ -243,11 +259,14 @@ export function crudController(cfg) {
       if (existing) await ownerClosedGuard(req.user, existing)
       const { _id, ...current } = existing // eslint-disable-line no-unused-vars
       const merged = { ...current, ...body }
+      ownerBillGuard(req.user, existing, merged)
       if (!inScope({ _id: id, ...merged }, scope)) throw outOfScope()
       validate(cfg, body, { partial: true }); validate(cfg, merged); await checkRefs(cfg, body); await deepCheck(cfg, merged); await checkUnique(cfg, merged, id)
       if (cfg.path === 'invoices') await oneInvoiceAMonth(merged, id, existing)
       const rec = stamp(await derive(cfg, merged, existing), existing)
+      const carried = cfg.path === 'invoices' ? await takeBillsForRent(rec, existing) : []
       await Model.replaceOne({ _id: id }, rec)
+      await markBillsPaid(carried, rec, req.user.name || req.user.email)
       notify.afterSave(cfg.path, toApi(existing), { id, ...rec }, req.user)
       return ok(res, `${nameOf(rec)} updated.`, { id, ...rec })
     },
@@ -262,7 +281,7 @@ export function crudController(cfg) {
       termGuard(rec, null)
       await ownerClosedGuard(req.user, rec)
       // an owner may withdraw their own invoice only while it is still unchecked
-      if (cfg.path === 'invoices' && req.user.role === 'owner' && rec.status !== 'Submitted') throw new ApiError(403, `This invoice has already been ${String(rec.status).toLowerCase()}, so it can’t be withdrawn. Message the facilities team if something is wrong.`, { code: 'forbidden' })
+      if (cfg.path === 'invoices' && req.user.role === 'owner' && !['Submitted', 'Returned'].includes(rec.status)) throw new ApiError(403, `This invoice has already been ${String(rec.status).toLowerCase()}, so it can’t be withdrawn. Message the facilities team if something is wrong.`, { code: 'forbidden' })
       const blockers = []
       for (const [path, field] of cfg.dependents || []) {
         const n = await models[path].countDocuments({ $or: [].concat(field).map(f => ({ [f]: id })) })

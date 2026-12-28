@@ -23,10 +23,11 @@ export default function OwnerHomeScreen() {
   const inspections = useListQuery({ resource: 'inspections', params: { status: 'Awaiting owner sign-off', limit: 5 } });
   const depReqs = useDepositRequestsQuery();
   const rejected = useListQuery({ resource: 'invoices', params: { status: 'Rejected', sort: 'date', order: 'desc', limit: 5 } });
+  const returned = useListQuery({ resource: 'invoices', params: { status: 'Returned', sort: 'date', order: 'desc', limit: 5 } }); // bills sent back to correct
   const notes = useNotificationsQuery();
   const unread = notes.data?.data?.unread || 0;
   const props = useLookup('properties');
-  const pending = (open.data?.data || []).filter(i => i.status !== 'Rejected');
+  const pending = (open.data?.data || []).filter(i => !['Rejected', 'Returned'].includes(i.status));
   const next = pending.sort((a, b) => STEP[b.status] - STEP[a.status] || (a.date < b.date ? 1 : -1))[0];
   const stepIx = next ? STEP[next.status] : 0;
   const logAt = (inv, re) => { const l = (inv?.log || []).filter(x => re.test(x.text)).pop(); return l ? fmtDate(l.at.slice(0, 10)).slice(0, 6) : null; };
@@ -37,6 +38,7 @@ export default function OwnerHomeScreen() {
   const todo = [
     ...(inspections.data?.data || []).map(i => ({ icon: 'pencil', title: `Sign the ${i.kind === 'Move-in' ? 'take-over' : 'handover'} check`, sub: props.name(i.propertyId), to: 'SignOff', params: { id: i.id } })),
     ...(depReqs.data?.data || []).filter(r => r.status === 'Proposed').map(r => ({ icon: 'credit-card', title: `Use your deposit for ${r.periodLabel} rent?`, sub: `${r.propertyName} · ${inr(r.amount)}`, to: 'DepositRequest', params: { id: r.id } })),
+    ...(returned.data?.data || []).map(i => ({ icon: 'file-text', title: `${i.type === 'Other' ? 'Repair' : i.type} bill sent back`, sub: `${perLabel(i.period)} · ${i.reason || 'see note'}`, to: 'NewBill', params: { id: i.id } })),
     ...(rejected.data?.data || []).map(i => ({ icon: 'file-text', title: `${i.voucher ? 'Rent payment' : 'Invoice'} sent back`, sub: `${perLabel(i.period)} · ${i.reason || 'see note'}`, to: 'OwnerInvoice', params: { id: i.id } })),
   ];
   const T = ledger.data?.data?.totals;

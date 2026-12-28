@@ -39,7 +39,7 @@ export const RESOURCES = [
     refs: { ownerId: 'owners', partnerId: 'partners' },
     unique: [['code']],
     indexes: ['owners.ownerId'],
-    dependents: [['leases', 'propertyId', 'lease'], ['tickets', 'propertyId', 'ticket'], ['invoices', 'propertyId', 'invoice']],
+    dependents: [['leases', 'propertyId', 'lease'], ['tickets', 'propertyId', 'ticket'], ['invoices', 'propertyId', 'invoice'], ['connections', 'propertyId', 'connection']],
   },
   {
     path: 'owners', model: 'Owner', singular: 'owner', plural: 'owners',
@@ -88,11 +88,28 @@ export const RESOURCES = [
     required: [['number', 'Invoice number'], ['propertyId', 'Property'], ['leaseId', 'Lease'], ['type', 'Invoice type'], ['period', 'Billing month'], ['date', 'Invoice date'], ['base', 'Amount']],
     labels: { type: 'Invoice type', status: 'Invoice status' },
     // the Ledger Trace link (sent, synced, its document) and the AIMS one (its SRN): set only by services/ledgertrace.js and aims.js
-    serverOnly: ['lt', 'aims'],
-    enums: { type: ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other'], status: ['Submitted', 'Verified', 'Approved', 'Paid', 'Rejected'], source: ['Generated', 'Uploaded'], paidBy: ['Deposit', 'Bank', ''] },
+    serverOnly: ['lt', 'aims', 'withBills', 'withRent'], // withBills / withRent: repair bills paid with a rent (services/billSettle.js)
+    enums: { type: ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other'], status: ['Submitted', 'Returned', 'Verified', 'Approved', 'Paid', 'Rejected'], source: ['Generated', 'Uploaded'], paidBy: ['Deposit', 'Bank', ''] },
     numbers: ['base', 'gst', 'rcm', 'tds', 'total', 'net', 'paidAmount', 'tdsDeducted'],
     refs: { propertyId: 'properties', leaseId: 'leases', ownerId: 'owners' },
     unique: [['ownerId', 'number']],
+  },
+  {
+    // Electricity and water connections at a property (one per meter or supply): the agreed rate, fixed charge, minimum
+    // and taxes every bill is checked against (shared/calc/utility.js). Owners read their property's; staff set them.
+    path: 'connections', model: 'Connection', singular: 'connection', plural: 'connections',
+    label: r => [r.provider, r.no].filter(Boolean).join(' · ') || 'Connection',
+    search: ['provider', 'no', 'note'],
+    filters: { propertyId: {}, kind: {}, active: { type: 'bool' } },
+    dateField: 'createdAt',
+    sort: { createdAt: -1 },
+    writeRoles: ['admin', 'staff'],
+    required: [['propertyId', 'Property'], ['kind', 'Electricity or water'], ['no', 'Connection / account number'], ['basis', 'Basis of billing']],
+    labels: { kind: 'Connection type', no: 'Connection / account number', basis: 'Basis of billing', paidAs: 'Paid as' },
+    enums: { kind: ['Electricity', 'Water'], basis: ['Board meter', 'Sub-meter', 'Shared meter', 'Flat monthly', 'Tanker'], paidAs: ['Board bill, reimbursed to owner', 'Owner invoice', ''] },
+    numbers: ['rate', 'fixed', 'min', 'taxPct', 'sharePct', 'openReading'],
+    refs: { propertyId: 'properties', ownerId: 'owners' },
+    unique: [['kind', 'no']],
   },
   {
     path: 'tickets', model: 'Ticket', singular: 'ticket', plural: 'tickets',

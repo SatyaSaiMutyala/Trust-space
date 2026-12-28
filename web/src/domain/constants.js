@@ -1,5 +1,5 @@
 /* Reference data ported verbatim from reference/TruSpace.html. */
-export const COLS = ['properties', 'owners', 'leases', 'invoices', 'tickets', 'messages', 'inspections', 'sites', 'reqs', 'partners', 'tds', 'people']
+export const COLS = ['properties', 'owners', 'leases', 'invoices', 'connections', 'tickets', 'messages', 'inspections', 'sites', 'reqs', 'partners', 'tds', 'people']
 
 export const TYPES = ['Laboratory', 'Collection centre', 'Hospital', 'Clinic', 'Polyclinic', 'Hospital lab (HLM)', 'Office', 'Warehouse / store', 'Staff accommodation']
 export const SITE_PURPOSE = ['Laboratory', 'Collection centre', 'Hospital', 'Clinic', 'Polyclinic']
@@ -11,7 +11,7 @@ export const TSTAT = ['Open', 'Assigned', 'In progress', 'Awaiting owner', 'Reso
 
 /* Chip colour per status */
 export const CHIP = {
-  Active: 'ok', Paid: 'ok', Resolved: 'ok', Closed: 'idle', Verified: 'info', Approved: 'info', Submitted: 'warn', Overdue: 'bad', Rejected: 'bad',
+  Active: 'ok', Paid: 'ok', Resolved: 'ok', Closed: 'idle', Verified: 'info', Approved: 'info', Submitted: 'warn', Returned: 'bad', 'Awaiting verification': 'warn', Overdue: 'bad', Rejected: 'bad',
   'Renewal due': 'warn', 'Notice period': 'warn', 'Notice served': 'warn', Expired: 'bad', Terminated: 'idle', Vacated: 'idle', Draft: 'idle', Pipeline: 'idle',
   'Under fit-out': 'info', Open: 'bad', Assigned: 'warn', 'In progress': 'info', 'Awaiting owner': 'warn', 'No lease': 'idle',
 }
@@ -19,7 +19,7 @@ export const PRI_K = { P1: 'bad', P2: 'warn', P3: 'info', P4: 'idle' }
 
 /* Navigation */
 export const NAV_TDPL = [
-  ['overview', 'Overview'], ['sites', 'Site scouting'], ['properties', 'Properties'], ['leases', 'Leases & contracts'], ['inspections', 'Take-over & handover'], ['invoices', 'Rent & invoices'], ['ledgers', 'Owner ledgers'], ['opening', 'Opening balances'], ['tds', 'TDS'],
+  ['overview', 'Overview'], ['sites', 'Site scouting'], ['properties', 'Properties'], ['leases', 'Leases & contracts'], ['inspections', 'Take-over & handover'], ['invoices', 'Rent & invoices'], ['bills-elec', 'Electricity bills'], ['bills-water', 'Water bills'], ['bills-other', 'Other bills'], ['ledgers', 'Owner ledgers'], ['opening', 'Opening balances'], ['tds', 'TDS'],
   ['tickets', 'Repairs & tickets'], ['messages', 'Owner messages'], ['exits', 'Exits & terminations'], ['owners', 'Owners'], ['access', 'Portal access'], ['trash', 'Trash'], ['register', 'Register invoice'],
 ]
 export const NAV_OWNER = [['o-home', 'My properties'], ['o-me', 'My details'], ['o-docs', 'Agreements'], ['ledgers', 'Ledgers'], ['invoices', 'Invoices & payments'], ['tickets', 'Repairs & tickets'], ['inspections', 'Inspections'], ['messages', 'Messages'], ['trash', 'Trash']]
@@ -30,7 +30,7 @@ export const NAV_FR_FULL = [['sites', 'My locations'], ['overview', 'Premises ov
 export const EXIT_STEPS = ['Notice served', 'Joint inspection', 'Handover', 'Final settlement', 'Deposit refunded']
 
 /* Ledgers */
-export const LED_TABS = [['Rent', 'Rent'], ['Electricity', 'Electricity'], ['Maintenance', 'Maintenance'], ['Other', 'Other payments']]
+export const LED_TABS = [['Rent', 'Rent'], ['Electricity', 'Electricity'], ['Maintenance', 'Maintenance'], ['Water', 'Water'], ['Other', 'Other payments']]
 
 /* Joint inspections — checklist and helpers shared with the API and the phone app */
 export { CHECK, FIX_SEC, CONDS, BADC, IN_KIND, condK, inspStatusK } from '@calc/inspection.js'

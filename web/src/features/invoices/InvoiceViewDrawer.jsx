@@ -13,6 +13,8 @@ import { PhotoStrip } from '../../components/ui/Media'
 import { FormGrid, Cell, TextInput } from '../../components/form/Fields'
 import { invStep, dlInvoice, rejectInvoice, payInvoice, checkLedgerTrace, sendToAims, checkAims, reopenInvoice } from './actions'
 import { useAimsConfigQuery } from '../../app/api'
+import { isBill, failsOf, verifyBill, waitingBills, ADJUST } from '../bills/bills'
+import { UtilityPanel, RepairPanel, ReturnForm } from '../bills/BillPanel'
 
 /** The invoice as a printable document (prototype invDoc). */
 export function InvDoc({ i, P, O, L }) {
@@ -60,13 +62,16 @@ function RejectForm({ id, onDone }) {
 function PayForm({ i, L }) {
   const { dep } = useLeaseDeposit(L?.id)
   const [busy, setBusy] = useState(false)
+  const bills = i.type === 'Rent' ? waitingBills(i.leaseId, i.ownerId) : []
+  const extra = bills.reduce((a, b) => a + (+b.net || 0), 0)
   return (
     <Panel title={<h3>Record payment</h3>}>
-      <form onSubmit={async e => { e.preventDefault(); setBusy(true); try { await payInvoice(i.id, new FormData(e.currentTarget)) } finally { setBusy(false) } }}>
+      <form onSubmit={async e => { e.preventDefault(); setBusy(true); try { await payInvoice(i.id, new FormData(e.currentTarget), bills.map(b => b.id)) } finally { setBusy(false) } }}>
+        {bills.length ? <Banner tone="info" sx={{ mb: 2 }}><span><b>Repair bills to pay with this rent:</b> {bills.map(b => `${b.number} ${inr(b.net)}`).join(', ')}. The amount below includes them ({inr(i.net)} rent + {inr(extra)}); they are marked paid with this rent. Enter only the rent to pay them separately.</span></Banner> : null}
         <FormGrid>
           <TextInput id="py-d" name="paidDate" label="Paid on" type="date" defaultValue={TODAY} required />
           <TextInput id="py-u" name="utr" label="UTR / reference" defaultValue="" required />
-          <TextInput id="py-a" name="paidAmount" label="Amount transferred (₹)" type="number" defaultValue={i.net} required />
+          <TextInput id="py-a" name="paidAmount" label="Amount transferred (₹)" type="number" defaultValue={i.net + extra} required />
           <TextInput id="py-t" name="tdsDeducted" label="TDS deducted (₹)" type="number" defaultValue={i.tds} />
           <Cell full><div className="actions"><Btn primary type="submit" disabled={busy}>Mark paid</Btn>{i.type === 'Rent' && L && +L.deposit && (dep?.owners.find(o => o.ownerId === i.ownerId)?.held || 0) > 0 ? <Btn onClick={() => depAdjOpen(L.id, [{ period: i.period, ownerId: i.ownerId }])}>Settle from security deposit instead</Btn> : null}</div></Cell>
         </FormGrid>
@@ -117,6 +122,7 @@ function LtDoc({ d, i }) {
 export default function InvoiceViewDrawer({ d }) {
   useStore()
   const [rej, setRej] = useState(false)
+  const [ret, setRet] = useState(false)
   const [sending, setSending] = useState(false)
   const aimsCfg = useAimsConfigQuery(undefined, { skip: isOwner() }).data?.data
   const i = S.invoices.find(x => x.id === d.id)
@@ -130,7 +136,9 @@ export default function InvoiceViewDrawer({ d }) {
   const viaAims = !o && !!aimsCfg?.on && ['Rent', 'Maintenance'].includes(i.type) && i.period >= aimsCfg.from // from this month on nothing goes straight to Ledger Trace
   // Edit: TrustLab any time (amounts are recalculated from the lease); the owner only while it is still Submitted.
   const edit = () => openDrawer({ kind: 'invoice', id: i.id, prop: i.propertyId, lease: i.leaseId, type: i.type, period: i.period, mode: i.source === 'Uploaded' ? 'upload' : 'generate', owner: i.ownerId, number: i.number, base: i.base, gst: !!i.gst, date: i.date, desc: i.reading ? (i.desc || '').replace(/ · \d.*kWh.*$/, '') : i.desc, reading: i.reading })
-  if (!locked && (!o || i.status === 'Submitted')) acts.push(<Btn key="e" onClick={edit}>Edit</Btn>)
+  const bill = isBill(i)
+  const editBill = () => openDrawer({ kind: 'bill', id: i.id })
+  if (!locked && (!o || ['Submitted', 'Returned'].includes(i.status))) acts.push(<Btn key="e" primary={o && i.status === 'Returned'} onClick={bill ? editBill : edit}>{bill && i.status === 'Returned' ? 'Correct and send again' : 'Edit'}</Btn>)
   const aimsRun = async fn => { setSending(true); try { await fn(i.id) } finally { setSending(false) } }
   // Admin: its document was deleted in AIMS / Ledger Trace — unlock it (both are asked first), correct it, send it again
   if (locked && APP.user?.role === 'admin' && i.status !== 'Paid') acts.push(<ConfirmButton key="reopen" danger={false} sx={WRAP} disabled={sending} label={sending ? 'Checking…' : 'Edit & send again'} confirmLabel={inAims ? 'Deleted in AIMS and Ledger Trace? Click again' : `Unlink from ${i.lt?.ref || 'Ledger Trace'} and edit? Click again`} onConfirm={async () => { setSending(true); try { if (await reopenInvoice(i.id)) edit() } finally { setSending(false) } }} />)
@@ -142,9 +150,12 @@ export default function InvoiceViewDrawer({ d }) {
   // linked to a Ledger Trace document by hand before: its status is not pushed here, so it is asked for
   if (!o && inLT && !inAims && i.lt.synced && i.status !== 'Paid') acts.push(<Btn primary key="ltc" sx={WRAP} disabled={sending} onClick={() => aimsRun(id => checkLedgerTrace(id, i.lt.ref))}>{sending ? 'Checking…' : 'Check status'}</Btn>)
   if (!o && !locked) {
-    if (i.status === 'Submitted') acts.push(<Btn primary key="v" sx={WRAP} onClick={() => invStep(i.id, 'Verified')}>Verify (Accounts Payable)</Btn>)
+    const fails = bill ? failsOf(i) : 0
+    const verify = () => (bill ? verifyBill(i.id, i.type === 'Other' ? { approved: document.getElementById('rp-appr')?.value, settle: document.getElementById('rp-settle')?.value } : {}) : invStep(i.id, 'Verified'))
+    if (i.status === 'Submitted') acts.push(<Btn primary key="v" sx={WRAP} onClick={verify}>{bill ? (fails ? 'Verify with exception' : 'Verify bill') : 'Verify (Accounts Payable)'}</Btn>)
     if (i.status === 'Verified') acts.push(<Btn primary key="a" sx={WRAP} onClick={() => invStep(i.id, 'Approved')}>Approve for payment (CMD)</Btn>)
-    if (['Submitted', 'Verified'].includes(i.status)) acts.push(<Btn danger key="r" onClick={() => setRej(true)}>Reject</Btn>)
+    if (['Electricity', 'Water', 'Other'].includes(i.type) && ['Submitted', 'Verified'].includes(i.status)) acts.push(<Btn key="ret" onClick={() => { setRet(true); setRej(false) }}>Return to owner</Btn>)
+    if (['Submitted', 'Verified'].includes(i.status)) acts.push(<Btn danger key="r" onClick={() => { setRej(true); setRet(false) }}>Reject</Btn>)
   } else if (i.status === 'Rejected' && !i.voucher) acts.push(<Btn primary key="c" sx={WRAP} onClick={() => newInvoice({ prop: i.propertyId, type: i.type, period: i.period })}>Raise corrected invoice</Btn>)
   return (
     <DrawerLayout
@@ -153,7 +164,7 @@ export default function InvoiceViewDrawer({ d }) {
       footer={<>
         <Btn onClick={() => dlInvoice(i.id)}>{i.voucher ? 'Download voucher' : 'Download invoice'}</Btn>
         {acts}
-        {!locked && (!o || i.status === 'Submitted') ? <ConfirmButton onConfirm={() => { closeDrawer(); remove('invoices', i.id) }} /> : null}
+        {!locked && (!o || ['Submitted', 'Returned'].includes(i.status)) ? <ConfirmButton onConfirm={() => { closeDrawer(); remove('invoices', i.id) }} /> : null}
       </>}>
       {inAims && !o ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In AIMS as {i.aims.srn}</b>{i.aims.ltRef ? ` · Ledger Trace ${i.aims.ltRef}` : ''}{i.aims.label ? ` · ${i.aims.label}` : ''}. {i.aims.note ? `${i.aims.note}. ` : ''}Approval and payment happen there; this invoice updates on its own.</Box>
         : !o && !locked && i.aims?.error ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #F4B9B2', bgcolor: '#FDECEA', color: '#B42318', fontSize: 13.5 }}><b>Not sent to AIMS.</b> {i.aims.error} Then use “Send again to AIMS”.</Box> : null}
@@ -162,6 +173,11 @@ export default function InvoiceViewDrawer({ d }) {
         : inLT ? <Box sx={{ mb: 2, p: 1.5, borderRadius: '12px', border: '1px solid #A9DCC6', bgcolor: '#E7F5EF', color: '#126B4A', fontSize: 13.5 }}><b>In Ledger Trace as {i.lt.ref}</b>{i.lt.label ? ` · ${i.lt.label}` : ''}. Approval and payment happen there; this invoice updates on its own.</Box>
         : null}
       {i.lt?.doc ? <LtDoc d={i.lt.doc} i={i} /> : null}
+      {i.type === 'Other' && i.repair?.settle === ADJUST && i.status === 'Approved' ? <Banner tone="info" sx={{ mb: 0 }}><span><b>To be paid with the next rent.</b> When this owner’s rent for {L?.ref || 'the lease'} is marked paid here with this amount added, this bill is marked paid too. Rent paid through AIMS doesn’t carry it: then record its payment here.</span></Banner> : null}
+      {i.withRent ? <Banner tone="info" sx={{ mb: 0 }}><span><b>Paid with rent {i.withRent}.</b></span></Banner> : null}
+      {(i.withBills || []).length ? <Banner tone="info" sx={{ mb: 0 }}><span><b>This payment also paid</b> {i.withBills.map(b => `${b.number} (${inr(b.amount)})`).join(', ')}.</span></Banner> : null}
+      {i.status === 'Returned' ? <Banner tone="info" sx={{ mb: 0 }}><span><b>Returned to the owner{i.reason ? ':' : ''}</b> {i.reason || ''}</span></Banner> : null}
+      {bill ? (i.type === 'Other' ? <RepairPanel i={i} approve={!o && !locked && i.status === 'Submitted'} /> : <UtilityPanel i={i} />) : null}
       <InvDoc i={i} P={P} O={O} L={L} />
       <Cols n={2}>
         <Panel title={<h3>Workflow</h3>}>
@@ -174,6 +190,7 @@ export default function InvoiceViewDrawer({ d }) {
       </Cols>
       {!o && !locked && i.status === 'Approved' ? <PayForm i={i} L={L} /> : null}
       {rej && ['Submitted', 'Verified'].includes(i.status) ? <RejectForm id={i.id} onDone={() => setRej(false)} /> : null}
+      {ret && ['Submitted', 'Verified'].includes(i.status) ? <ReturnForm id={i.id} onDone={() => setRet(false)} /> : null}
     </DrawerLayout>
   )
 }

@@ -10,7 +10,8 @@ import { useAppSelector, useLookup } from '../../store/hooks';
 import { useInvoiceDefaultsQuery, useOneQuery, useCreateRecordMutation, errorMessage, inr, perLabel, todayISO } from '../../store/api';
 import { uploadAll } from '../../store/uploads';
 
-const TYPES = ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other'];
+const TYPES = ['Rent', 'Maintenance', 'Electricity', 'Water', 'Other'];
+const BILLS = ['Electricity', 'Water', 'Other']; // these are lodged as bills (NewBillScreen)
 const num = v => +String(v ?? '').replace(/[^\d.]/g, '') || 0;
 
 export default function NewInvoiceScreen() {
@@ -21,7 +22,8 @@ export default function NewInvoiceScreen() {
   const me = useOneQuery({ resource: 'owners', id: user?.ownerId }, { skip: !user?.ownerId });
   const coShare = me.data?.data?.party === 'Co-share';
   const [mode, setMode] = useState('make');
-  const [type, setType] = useState(route.params?.type || 'Rent');
+  const [type, setType] = useState(BILLS.includes(route.params?.type) ? 'Rent' : route.params?.type || 'Rent');
+  useEffect(() => { if (BILLS.includes(route.params?.type)) nav.replace('NewBill', { type: route.params.type, propertyId: route.params.propertyId }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [property, setProperty] = useState(route.params?.propertyId || '');
   const [period, setPeriod] = useState(route.params?.period || todayISO().slice(0, 7));
   const [f, setF] = useState({ last: '', current: '', rate: '', fixed: '', base: '', desc: '', number: '' });
@@ -67,7 +69,7 @@ export default function NewInvoiceScreen() {
       <Segmented value={mode} onChange={setMode} style={styles.seg} options={[{ label: 'Make here', value: 'make', icon: 'file-text' }, { label: 'Upload', value: 'upload', icon: 'upload' }]} />
       <Dropdown label="Property" value={property} options={props.list.map(p => ({ label: p.name, value: p.id }))} onSelect={v => { setProperty(v); setF(x => ({ ...x, base: '', number: '' })); }} placeholder={props.isLoading ? 'Loading…' : 'Pick the property'} style={styles.field} />
       <AppText variant="label" style={styles.label}>What is it for?</AppText>
-      <View style={styles.chips}>{TYPES.map(t => <FilterChip key={t} label={t} size="lg" selected={type === t} onPress={() => { setType(t); setF(x => ({ ...x, base: '' })); setGst(null); }} />)}</View>
+      <View style={styles.chips}>{TYPES.map(t => <FilterChip key={t} label={t} size="lg" selected={type === t} onPress={() => { if (BILLS.includes(t)) { nav.replace('NewBill', { type: t, propertyId: property }); return; } setType(t); setF(x => ({ ...x, base: '' })); setGst(null); }} />)}</View>
       <Dropdown label="Month" value={period} options={months} searchable onSelect={v => { setPeriod(v); setF(x => ({ ...x, base: '' })); }} style={styles.field} />
       <Input label="Invoice number" value={f.number} onChangeText={set('number')} autoCapitalize="characters" style={styles.field} />
       {metered ? (

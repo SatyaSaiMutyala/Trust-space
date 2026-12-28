@@ -14,7 +14,7 @@
 import { models } from '../models/index.js'
 
 const NONE = { _id: { $in: [] } }
-const LINKED = ['leases', 'invoices', 'tickets', 'messages', 'inspections']
+const LINKED = ['leases', 'invoices', 'tickets', 'messages', 'inspections', 'connections']
 const TDPL_TDS = { $or: [{ ws: 'tdpl' }, { ws: { $exists: false } }] }
 
 async function ctx(user) {

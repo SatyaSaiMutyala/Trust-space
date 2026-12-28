@@ -20,13 +20,14 @@ import OpeningPage from './opening/OpeningPage'
 import TdsPage from './tds/TdsPage'
 import TrashPage from './trash/TrashPage'
 import RegisterInvoicePage from './registerInvoice/RegisterInvoicePage'
+import BillsPage from './bills/BillsPage'
 import { UI, APP, role, useStore } from '../store/store'
 import ErrorBoundary from '../components/app/ErrorBoundary'
 
 const PAGES = {
   overview: OverviewPage, properties: PropertiesPage, property: PropertyDetailPage, leases: LeasesPage,
   invoices: InvoicesPage, tickets: TicketsPage, messages: MessagesPage, exits: ExitsPage, inspections: InspectionsPage,
-  sites: SitesPage, owners: OwnersPage, access: AccessPage, 'o-home': OwnerHomePage, 'o-docs': OwnerDocsPage, 'o-me': OwnerMePage, ledgers: LedgersPage, opening: OpeningPage, register: RegisterInvoicePage, tds: TdsPage, trash: TrashPage,
+  sites: SitesPage, owners: OwnersPage, access: AccessPage, 'o-home': OwnerHomePage, 'o-docs': OwnerDocsPage, 'o-me': OwnerMePage, ledgers: LedgersPage, opening: OpeningPage, register: RegisterInvoicePage, tds: TdsPage, trash: TrashPage, 'bills-elec': BillsPage, 'bills-water': BillsPage, 'bills-other': BillsPage,
 }
 
 export default function CurrentPage() {

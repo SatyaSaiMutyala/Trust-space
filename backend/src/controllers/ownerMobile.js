@@ -31,8 +31,18 @@ export async function invoiceDefaults(req, res) {
   if (!leaseOwners(L, per).some(o => o.ownerId === oid)) throw new ApiError(403, `You are not an owner on this lease for ${perLabel(per)}.`, { code: 'forbidden' })
   const row = schedRow(L, per, R.ctx); const x = row?.split?.find(s => s.ownerId === oid)
   const base = type === 'Rent' ? (x ? x.rent - x.adj : Math.round(rentFor(L, per) * ownerShare(L, oid, 'rent', per))) : type === 'Maintenance' ? (x ? x.maint : Math.round((+L.maint || 0) * ownerShare(L, oid, 'maint', per))) : 0
-  const number = nextInvNumber(O?.invPrefix, R.today, R.invoices.filter(i => i.ownerId === oid).map(i => i.number))
-  const dup = R.invoices.find(i => i.leaseId === L.id && i.ownerId === oid && i.type === type && i.period === per && i.status !== 'Rejected')
+  const BILL = { Electricity: 'EB', Water: 'WB', Other: 'RB' } // electricity, water and repair bills are numbered apart from the owner's invoices
+  const number = nextInvNumber(BILL[type] || O?.invPrefix, R.today, R.invoices.filter(i => i.ownerId === oid).map(i => i.number))
+  // rent and maintenance once a month; a bill once a month per connection (any number of repair bills)
+  const dup = BILL[type] ? null : R.invoices.find(i => i.leaseId === L.id && i.ownerId === oid && i.type === type && i.period === per && i.status !== 'Rejected')
+  // the property's connections for this bill, each with the reading the next bill starts from and whether this month is billed
+  const live = R.invoices.filter(i => i.propertyId === P.id && i.status !== 'Rejected')
+  const connections = type === 'Electricity' || type === 'Water' ? (await models.connections.find({ propertyId: P.id, kind: type, active: { $ne: false } }).lean()).map(c => {
+    const prev = live.filter(i => i.reading?.connectionId === c._id && i.period < per).sort((a, b) => b.period.localeCompare(a.period))[0]
+    const billed = live.find(i => i.reading?.connectionId === c._id && i.period === per)
+    return { id: c._id, provider: c.provider || '', no: c.no, basis: c.basis, unit: c.unit, rate: c.rate, fixed: c.fixed || 0, min: c.min || 0, taxPct: c.taxPct || 0, sharePct: c.sharePct, lastReading: prev?.reading?.close ?? (c.openReading === '' ? null : c.openReading ?? null), billed: billed ? { id: billed.id, number: billed.number, status: invState(billed, R.today) } : null }
+  }) : []
+  const tickets = type === 'Other' ? (await models.tickets.find({ propertyId: P.id }, { no: 1, title: 1, status: 1, createdAt: 1 }).sort({ createdAt: -1 }).limit(30).lean()).map(t => ({ id: t._id, no: t.no, title: t.title, status: t.status })) : []
   const lastElec = R.invoices.filter(i => i.leaseId === L.id && i.type === 'Electricity' && i.reading?.close).sort((a, b) => b.period.localeCompare(a.period))[0]
   const c = calc(L, type, base, per, undefined, oid, R.ctx)
   // every month of the lease: this month first, then earlier months back to the lease start, then the months ahead up to the lease end
@@ -43,7 +53,7 @@ export async function invoiceDefaults(req, res) {
   return ok(res, dup ? `${type} for ${perLabel(per)} already exists (${dup.number}, ${invState(dup, R.today)}).` : `Defaults for ${type.toLowerCase()} ${perLabel(per)} loaded.`, {
     leaseId: L.id, leaseRef: L.ref, ownerId: oid, number, period: per, base, months, gstAllowed: c.mode === 'Forward' && type !== 'Electricity' && !!O?.gstin, mode: c.mode, tdsRate: c.tdsRate, preview: c,
     note: row?.notes?.join(' · ') || '', multi: isMulti(L), share: ownerShare(L, oid, 'rent', per) * 100, meter: P.meter || '', lastReading: lastElec?.reading?.close ?? null, rate: lastElec?.reading?.rate ?? 9.35, fixed: lastElec?.reading?.fixed ?? 0,
-    duplicate: dup ? { id: dup.id, number: dup.number, status: invState(dup, R.today) } : null, dueDay: L.dueDay || 5,
+    duplicate: dup ? { id: dup.id, number: dup.number, status: invState(dup, R.today) } : null, dueDay: L.dueDay || 5, connections, tickets,
   })
 }
 

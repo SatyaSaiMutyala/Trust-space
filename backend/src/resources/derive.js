@@ -7,19 +7,30 @@
  * They are recomputed when the invoice is new or any of its inputs changed; a change of status alone (verify,
  * approve, pay) keeps the stored amounts, so history never shifts because an owner's PAN or lease was edited later.
  */
-import { makeCtx, calc, schedRow, depHeld } from '../../../shared/calc/index.js'
+import { makeCtx, calc, schedRow, depHeld, billBase, BILL_TYPES } from '../../../shared/calc/index.js'
 
 const INPUTS = ['leaseId', 'ownerId', 'type', 'period', 'base']
 const gstFlag = r => Number(r.gst) > 0 // the "Charge GST 18%" tick on the invoice form arrives as a non-zero gst
-const sameInputs = (a, b) => INPUTS.every(k => String(a[k] ?? '') === String(b[k] ?? '')) && gstFlag(a) === gstFlag(b)
+const BILL_KEYS = r => JSON.stringify([r.reading || null, r.repair || null])
+const sameInputs = (a, b) => INPUTS.every(k => String(a[k] ?? '') === String(b[k] ?? '')) && gstFlag(a) === gstFlag(b) && BILL_KEYS(a) === BILL_KEYS(b)
 
 export async function deriveInvoice(rec, existing, { models }) {
   if (!rec.leaseId || !rec.ownerId) return rec
+  // electricity, water and repair bills: the amount comes from the readings and charges (or the repair bill), never the
+  // client's figure; they carry no GST or RCM of the owner's (taxes are part of the bill) and no TDS
+  const bill = BILL_TYPES.includes(rec.type) && !!(rec.reading?.connectionId || rec.repair) // lodged on a connection, or a repair bill (older electricity invoices keep their own figures)
+  if (bill) {
+    const c = rec.reading?.connectionId ? await models.connections.findById(rec.reading.connectionId).lean() : null
+    const b = billBase(rec, c)
+    if (b !== null) rec = { ...rec, base: b, gst: 0 }
+  }
   // inputs unchanged: keep the stored amounts (server-computed, or as recorded before this rule existed) — never the ones the client sent
   if (existing && sameInputs(rec, existing)) return { ...rec, voucher: !!existing.voucher, base: existing.base, gst: existing.gst, rcm: existing.rcm, tds: existing.tds, tdsRate: existing.tdsRate, total: existing.total, net: existing.net, computedBy: existing.computedBy }
   const [L, O] = await Promise.all([models.leases.findById(rec.leaseId).lean(), models.owners.findById(rec.ownerId).lean()])
   if (!L) return rec
-  return { ...rec, ...figuresFor({ ...L, id: L._id }, O ? { ...O, id: O._id } : undefined, rec), computedBy: 'server' }
+  const f = figuresFor({ ...L, id: L._id }, O ? { ...O, id: O._id } : undefined, rec)
+  if (bill) Object.assign(f, { gst: 0, rcm: 0, tds: 0, tdsRate: 0, total: f.base, net: f.base })
+  return { ...rec, ...f, computedBy: 'server' }
 }
 
 /** An invoice's figures from its lease and owner (pure): what deriveInvoice stores, and what the rent list shows for one not raised yet. */

@@ -45,7 +45,7 @@ export const notify = {
       return toOwners([inv.ownerId], { title: `${W} recorded for you`, body: `${what} · ${P}`, link: 'truspace://invoices', web: `/?invoice=${inv.id}`, tag: 'invoices' }, user)
     }
     if (prev.status === inv.status) return null
-    const T = { Verified: [`${W} checked`, 'Verified by accounts, awaiting approval'], Approved: [`${W} approved`, 'Approved for payment'], Paid: ['Payment made', `Paid ${inr(inv.paidAmount || inv.net)}${inv.utr && inv.utr !== 'Deposit adjustment' ? ` · UTR ${inv.utr}` : inv.paidBy === 'Deposit' ? ' · from the deposit' : ''}`], Rejected: [`${W} sent back`, inv.reason ? `Reason: ${short(inv.reason, 80)}` : 'Please check and raise it again'] }[inv.status]
+    const T = { Returned: [`${inv.type === 'Rent' || inv.type === 'Maintenance' ? W : 'Bill'} returned to you`, `Correct it and send it again${inv.reason ? ' · ' + inv.reason : ''}`], Verified: [`${W} checked`, 'Verified by accounts, awaiting approval'], Approved: [`${W} approved`, 'Approved for payment'], Paid: ['Payment made', `Paid ${inr(inv.paidAmount || inv.net)}${inv.utr && inv.utr !== 'Deposit adjustment' ? ` · UTR ${inv.utr}` : inv.paidBy === 'Deposit' ? ' · from the deposit' : ''}`], Rejected: [`${W} sent back`, inv.reason ? `Reason: ${short(inv.reason, 80)}` : 'Please check and raise it again'] }[inv.status]
     if (!T) return null
     return toOwners([inv.ownerId], { title: T[0], body: `${what} · ${T[1]}`, link: 'truspace://invoices', web: `/?invoice=${inv.id}`, tag: `invoice:${inv.id}` }, user)
   }),

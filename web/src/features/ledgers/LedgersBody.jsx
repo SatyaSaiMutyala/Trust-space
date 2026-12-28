@@ -7,7 +7,8 @@ import HomeWorkOutlined from '@mui/icons-material/HomeWorkOutlined'
 import BoltOutlined from '@mui/icons-material/BoltOutlined'
 import EngineeringOutlined from '@mui/icons-material/EngineeringOutlined'
 import PaymentsOutlined from '@mui/icons-material/PaymentsOutlined'
-const LED_ICON = { Rent: <HomeWorkOutlined />, Electricity: <BoltOutlined />, Maintenance: <EngineeringOutlined />, Other: <PaymentsOutlined /> }
+import WaterDropOutlined from '@mui/icons-material/WaterDropOutlined'
+const LED_ICON = { Rent: <HomeWorkOutlined />, Electricity: <BoltOutlined />, Maintenance: <EngineeringOutlined />, Water: <WaterDropOutlined />, Other: <PaymentsOutlined /> }
 import TableBody from '@mui/material/TableBody'
 import TableRow from '@mui/material/TableRow'
 import TableCell from '../invoices/TableCell'
@@ -27,6 +28,7 @@ import { toast } from '../../store/store'
 import SrLabel from '../invoices/SrLabel'
 import ObMonthTable from '../opening/ObMonthTable'
 import { useLedger } from '../shared/useLedgerReports'
+import { connOf, figuresOf, isBill, unitOf, metered } from '../bills/bills'
 
 const fsx = { width: 'auto', '& .MuiInputBase-root': { fontSize: 14 }, '& select': { py: '7px' } }
 const setLed = patch => { UI.led = Object.assign(UI.led || { tab: 'Rent' }, patch); emit() }
@@ -67,21 +69,22 @@ function ReconTable({ type, recon }) {
   )
 }
 
-function ElecTable({ invs }) {
+function ElecTable({ invs, type = 'Electricity' }) {
   if (!invs.length) return null
+  const unit = unitOf(type)
   return (
-    <SectionPanel title="Electricity consumption" sub="Meter readings behind each electricity invoice.">
+    <SectionPanel title={`${type} consumption`} sub={`Meter readings behind each ${type.toLowerCase()} bill.`}>
       <TableCard panel={false}>
-        <TableHead><TableRow><TableCell>Month</TableCell><TableCell>Premises / meter</TableCell><TableCell className="num">Opening</TableCell><TableCell className="num">Closing</TableCell><TableCell className="num">Units (kWh)</TableCell><TableCell className="num">Rate</TableCell><TableCell className="num">Fixed</TableCell><TableCell className="num">Amount</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
+        <TableHead><TableRow><TableCell>Month</TableCell><TableCell>Premises / meter</TableCell><TableCell className="num">Opening</TableCell><TableCell className="num">Closing</TableCell><TableCell className="num">Units ({unit})</TableCell><TableCell className="num">Rate</TableCell><TableCell className="num">Fixed</TableCell><TableCell className="num">Amount</TableCell><TableCell>Status</TableCell></TableRow></TableHead>
         <TableBody>
           {invs.sort(by('period', -1)).map(i => {
-            const r = i.reading || {}; const u = r.close != null && r.open != null ? r.close - r.open : null
+            const r = i.reading || {}, c = connOf(r.connectionId); const u = isBill(i) ? figuresOf(i).units : r.close != null && r.open != null ? r.close - r.open : null
             return (
               <ClickRow key={i.id} onClick={() => openInv(i.id)}>
                 <TableCell sx={NW}>{perRange(i.period, S.leases.find(l => l.id === i.leaseId))}</TableCell>
-                <TableCell className="small">{prop(i.propertyId)?.code || ''}<div className="code">{prop(i.propertyId)?.meter || ''}</div></TableCell>
-                <TableCell className="num">{r.open != null ? (+r.open).toLocaleString('en-IN') : '—'}</TableCell>
-                <TableCell className="num">{r.close != null ? (+r.close).toLocaleString('en-IN') : '—'}</TableCell>
+                <TableCell className="small">{prop(i.propertyId)?.code || ''}<div className="code">{c ? c.no : type === 'Electricity' ? prop(i.propertyId)?.meter || '' : ''}</div></TableCell>
+                <TableCell className="num">{r.open != null && r.open !== '' && (!c || metered(c)) ? (+r.open).toLocaleString('en-IN') : '—'}</TableCell>
+                <TableCell className="num">{r.close != null && r.close !== '' && (!c || metered(c)) ? (+r.close).toLocaleString('en-IN') : '—'}</TableCell>
                 <TableCell className="num">{u != null ? u.toLocaleString('en-IN') : '—'}</TableCell>
                 <TableCell className="num">{r.rate ? '₹' + r.rate : '—'}</TableCell>
                 <TableCell className="num">{r.fixed ? inr(r.fixed) : '—'}</TableCell>
@@ -180,7 +183,7 @@ export default function LedgersBody({ fixedPid }) {
       </TableCard>
       <ObMonthTable leases={leases} types={ledTypes(U.tab)} ownerId={params.ownerId || (o ? D.ownerId : null)} compact={!!fixedPid} />
       {U.tab === 'Rent' || U.tab === 'Maintenance' ? <ReconTable type={U.tab} recon={D.recon} /> : null}
-      {U.tab === 'Electricity' ? <ElecTable invs={tabInv.filter(i => i.date >= from && i.date < to)} /> : null}
+      {U.tab === 'Electricity' || U.tab === 'Water' ? <ElecTable type={U.tab} invs={tabInv.filter(i => i.date >= from && i.date < to && (i.type === 'Electricity' || i.reading))} /> : null}
       {U.tab === 'Other' ? <DepositTable rows={D.deposits} /> : null}
     </Stack>
   )

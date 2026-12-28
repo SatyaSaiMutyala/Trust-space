@@ -6,7 +6,7 @@ import { canSee } from './access'
 
 export function navItems() {
   const r = role()
-  return r.kind === 'owner' ? NAV_OWNER : r.kind === 'franchisee' ? (frFull(r) ? NAV_FR_FULL : NAV_FR) : NAV_TDPL.filter(([k]) => canSee(k))
+  return r.kind === 'owner' ? NAV_OWNER : r.kind === 'franchisee' ? (frFull(r) ? NAV_FR_FULL : NAV_FR) : NAV_TDPL.filter(([k]) => canSee(k.startsWith('bills-') ? 'invoices' : k)) // the bill pages follow Rent & invoices access
 }
 /** Send the user to the first allowed page if the current one is not in their menu. */
 export function normalizeRoute() {
@@ -20,6 +20,9 @@ export function navCounts() {
     tickets: S.tickets.filter(t => inScope(t) && !['Resolved', 'Closed'].includes(t.status)).length,
     messages: unread(),
     invoices: r.kind === 'owner' ? 0 : S.invoices.filter(i => ['Submitted', 'Verified', 'Approved'].includes(i.status)).length,
+    'bills-elec': S.invoices.filter(i => i.type === 'Electricity' && i.status === 'Submitted').length, // waiting for verification
+    'bills-water': S.invoices.filter(i => i.type === 'Water' && i.status === 'Submitted').length,
+    'bills-other': S.invoices.filter(i => i.type === 'Other' && i.status === 'Submitted').length,
     exits: S.leases.filter(l => l.exit && l.exit.noticeDate && l.exit.stage < 5).length,
     sites: S.sites.filter(st => (!fs || fs.has(st.reqId)) && ['Scrutiny', 'Negotiation', 'Acceptance', 'Approved'].includes(siteStage(st))).length,
     inspections: S.inspections.filter(i => inScope(i) && (r.kind === 'owner' ? i.status === 'Awaiting owner sign-off' : ['Not started', 'In progress', 'Disputed'].includes(i.status))).length,

@@ -9,8 +9,8 @@ import { Screen, AppText, Header, Chip, Stepper, Card, KeyValueRow, SectionHeade
 import { useAppSelector, useLookup } from '../../store/hooks';
 import { useOneQuery, useDeleteRecordMutation, errorMessage, inr, perLabel, perRange, fmtDate, invState, todayISO, fileUrl } from '../../store/api';
 
-const TONE = { Paid: 'teal', Approved: 'teal', Verified: 'blue', Submitted: 'blue', Overdue: 'coral', Rejected: 'coral' };
-const LABEL = { Submitted: 'Sent', Verified: 'Checked', Approved: 'Approved', Paid: 'Paid', Overdue: 'Overdue', Rejected: 'Rejected' };
+const TONE = { Paid: 'teal', Approved: 'teal', Verified: 'blue', Submitted: 'blue', Overdue: 'coral', Rejected: 'coral', Returned: 'coral' };
+const LABEL = { Submitted: 'Sent', Verified: 'Checked', Approved: 'Approved', Paid: 'Paid', Overdue: 'Overdue', Rejected: 'Rejected', Returned: 'Sent back' };
 const ORDER = { Submitted: 1, Verified: 2, Approved: 3, Paid: 4 };
 const SOURCE = { Generated: 'Made in the app', Uploaded: 'Uploaded copy' };
 const when = iso => (iso ? `${fmtDate(iso.slice(0, 10))}, ${new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}` : '');
@@ -41,8 +41,9 @@ export default function OwnerInvoiceScreen() {
     try { await withdraw({ resource: 'invoices', id: inv.id }).unwrap(); setAskWithdraw(false); nav.goBack(); } catch (e) { setAskWithdraw(false); setErr(errorMessage(e)); }
   };
   const footer = !inv ? null
+    : inv.status === 'Returned' ? <Button title="Correct and send again" variant="primary" full icon="file-text" onPress={() => nav.navigate('NewBill', { id: inv.id })} />
     : inv.status === 'Rejected' && !inv.voucher ? <Button title="Raise corrected invoice" variant="primary" full icon="file-text" onPress={() => nav.navigate('NewInvoice', { propertyId: inv.propertyId, type: inv.type, period: inv.period })} />
-      : inv.status === 'Submitted' && !inv.voucher && !inv.lt?.ref && !inv.aims?.srn ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
+      : ['Submitted', 'Returned'].includes(inv.status) && !inv.voucher && !inv.lt?.ref && !inv.aims?.srn ? <Button title="Withdraw invoice" variant="secondary" full color={colors.coral} onPress={() => setAskWithdraw(true)} />
         : null;
   return (
     <Screen footer={footer || err ? <Footer hint={err || (inv?.status === 'Submitted' ? 'Not checked yet. You can still withdraw it and send a corrected one.' : undefined)} hintColor={err ? 'coralInk' : 'muted'}>{footer}</Footer> : null}>
@@ -51,12 +52,12 @@ export default function OwnerInvoiceScreen() {
         : q.error ? <ErrorState title={`Couldn't load this ${word}`} body={errorMessage(q.error)} action="Try again" onAction={q.refetch} />
           : !inv ? null : (
             <>
-              {inv.status === 'Rejected' ? (
+              {inv.status === 'Rejected' || inv.status === 'Returned' ? (
                 <Card tone="white" shadow style={[styles.card, styles.rejected]}>
                   <View style={styles.rejRow}>
                     <View style={styles.rejIcon}><Icon name="x" size={18} color={colors.white} strokeWidth={2.6} /></View>
                     <View style={styles.flex}>
-                      <AppText variant="bodySemi">Sent back {stamp(/rejected/i) ? `on ${stamp(/rejected/i)}` : ''}</AppText>
+                      <AppText variant="bodySemi">{inv.status === 'Returned' ? 'Sent back to correct' : 'Sent back'} {stamp(/rejected|returned/i) ? `on ${stamp(/rejected|returned/i)}` : ''}</AppText>
                       <AppText variant="small" color="muted" style={styles.rejText}>{inv.reason || 'See the note below.'}</AppText>
                     </View>
                   </View>
@@ -93,7 +94,19 @@ export default function OwnerInvoiceScreen() {
                 <KeyValueRow size="sm" label="Period" value={perRange(inv.period, leases.byId[inv.leaseId])} mono={false} />
                 <KeyValueRow size="sm" label="Invoice date" value={fmtDate(inv.date)} mono={false} />
                 <KeyValueRow size="sm" label="Due by" value={fmtDate(inv.dueDate)} mono={false} />
-                {inv.reading ? <KeyValueRow size="sm" label="Meter" value={`${inv.reading.open}–${inv.reading.close} @ ₹${inv.reading.rate}${inv.reading.fixed ? ` + ₹${inv.reading.fixed}` : ''}`} /> : null}
+                {inv.reading && inv.reading.connectionId ? <>
+                  {inv.reading.billNo ? <KeyValueRow size="sm" label="Bill number" value={inv.reading.billNo} /> : null}
+                  {inv.reading.close !== '' && inv.reading.close != null ? <KeyValueRow size="sm" label="Readings" value={`${inv.reading.open} → ${inv.reading.close}`} /> : null}
+                  <KeyValueRow size="sm" label="Rate" value={`₹${inv.reading.rate}${inv.reading.fixed ? ` + ₹${inv.reading.fixed} fixed` : ''}${inv.reading.taxPct ? ` + ${inv.reading.taxPct}% tax` : ''}`} />
+                  {inv.reading.min ? <KeyValueRow size="sm" label="Minimum charge" value={inr(inv.reading.min)} /> : null}
+                </> : inv.reading ? <KeyValueRow size="sm" label="Meter" value={`${inv.reading.open}–${inv.reading.close} @ ₹${inv.reading.rate}${inv.reading.fixed ? ` + ₹${inv.reading.fixed}` : ''}`} /> : null}
+                {inv.repair ? <>
+                  <KeyValueRow size="sm" label="Contractor" value={`${inv.repair.contractor || '—'}${inv.repair.billNo ? ` · ${inv.repair.billNo}` : ''}`} mono={false} />
+                  <KeyValueRow size="sm" label="You claimed" value={inr((+inv.repair.amount || 0) * (1 + (+inv.repair.gstPct || 0) / 100))} />
+                  {inv.repair.approved != null ? <KeyValueRow size="sm" label="Approved" value={inr(inv.repair.approved)} /> : null}
+                  {inv.repair.settle ? <KeyValueRow size="sm" label="Paid as" value={inv.repair.settle === 'Adjust against next rent' ? 'With your next rent' : 'Separate payment'} mono={false} /> : null}
+                </> : null}
+                {inv.withRent ? <KeyValueRow size="sm" label="Paid with rent" value={inv.withRent} /> : null}
                 {inv.desc ? <KeyValueRow size="sm" label="For" value={inv.desc} mono={false} /> : null}
                 <KeyValueRow size="sm" label="Source" value={SOURCE[inv.source] || inv.source || '—'} mono={false} divider={false} />
               </Card>

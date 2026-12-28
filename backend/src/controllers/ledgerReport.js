@@ -1,6 +1,6 @@
 /*
  * Ledgers, rent roll and rent status, computed on the server with shared/calc:
- *   GET /api/ledgers?tab=Rent|Electricity|Maintenance|Other&propertyId=&ownerId=&fy=all|26-27
+ *   GET /api/ledgers?tab=Rent|Electricity|Maintenance|Water|Other&propertyId=&ownerId=&fy=all|26-27
  *       running ledger (entries, opening/closing balance, totals), reconciliation rows (Rent/Maintenance), deposit rows (Other)
  *   GET /api/ledgers.csv?tab=&propertyId=&ownerId=       the ledger as a spreadsheet (all years, running balance)
  *   GET /api/rent-roll?months=7                         rent-roll cells for every running lease the user may see
@@ -12,8 +12,8 @@ import { ok } from '../utils/respond.js'
 import { reportContext } from './reportContext.js'
 import { schedule, rentCell, rentStatusOf, ledgerEntries, openingEntries, depAdjEntries, invState, leaseState, leaseOwners, depositOwners, isMulti, splitAmt, depAdjs, depHeld, rentFor, ownerShare, fy as fyOf, perAdd, perLabel, fmtD, inr, toCsv } from '../../../shared/calc/index.js'
 
-const TABS = ['Rent', 'Electricity', 'Maintenance', 'Other']
-const ledTypes = t => (t === 'Other' ? ['Water', 'Other'] : [t])
+const TABS = ['Rent', 'Electricity', 'Maintenance', 'Water', 'Other']
+const ledTypes = t => [t]
 const fyStart = f => '20' + f.slice(0, 2) + '-04-01'
 const fyNext = f => String(+f.slice(0, 2) + 1).padStart(2, '0') + '-'
 
