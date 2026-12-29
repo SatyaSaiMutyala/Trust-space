@@ -115,7 +115,8 @@ router.post('/match', requireAuth, requireRole('admin', 'staff'), async (req, re
   if (from && (!MONTH.test(from) || from > upto)) throw badRequest('“From” must be a month on or before “Up to”.', { from: 'Bad month' })
   const types = (Array.isArray(req.body?.types) && req.body.types.length ? req.body.types.map(String) : SYNC_TYPES).filter(t => SYNC_TYPES.includes(t))
   if (!types.length) throw badRequest('Choose Rent, Maintenance or both.')
-  const r = await matchPreview({ from, upto, types, aims: req.body?.aims === true })
+  const propertyId = req.body?.propertyId ? String(req.body.propertyId).slice(0, 80) : ''
+  const r = await matchPreview({ from, upto, types, aims: req.body?.aims === true, propertyId })
   const c = r.counts
   return ok(res, c.invoices ? `${c.invoices} unpaid invoice${c.invoices === 1 ? '' : 's'}: ${c.sure} match, ${c.check} to check, ${c.none} not found in Ledger Trace.` : 'No unpaid invoices in those months.', r)
 })
@@ -125,7 +126,8 @@ router.post('/match/apply', requireAuth, requireRole('admin', 'staff'), async (r
   const pairs = (Array.isArray(req.body?.pairs) ? req.body.pairs : []).map(p => ({ id: String(p?.id || ''), key: String(p?.key || '').slice(0, 200) })).filter(p => p.id && p.key)
   if (!pairs.length) throw badRequest('Tick at least one invoice to mark paid.')
   if (pairs.length > 500) throw badRequest('At most 500 at a time.')
-  const r = await matchApply(pairs, req.user.name || req.user.email)
+  const month = v => (MONTH.test(String(v || '')) ? String(v) : '')
+  const r = await matchApply(pairs, req.user.name || req.user.email, { from: month(req.body?.from), upto: month(req.body?.upto) })
   return ok(res, `${r.done} invoice${r.done === 1 ? '' : 's'} marked paid from Ledger Trace${r.failed ? ` · ${r.failed} not done` : ''}.`, r)
 })
 

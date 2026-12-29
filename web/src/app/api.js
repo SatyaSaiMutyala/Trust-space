@@ -119,7 +119,7 @@ export const api = createApi({
     ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
     /* bulk: find each unpaid rent / maintenance invoice's paid document in Ledger Trace (reads only), then apply the ticked pairs */
     ltMatch: b.mutation({ query: body => ({ url: '/ledgertrace/match', method: 'POST', body }) }),
-    ltMatchApply: b.mutation({ query: pairs => ({ url: '/ledgertrace/match/apply', method: 'POST', body: { pairs } }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
+    ltMatchApply: b.mutation({ query: body => ({ url: '/ledgertrace/match/apply', method: 'POST', body: Array.isArray(body) ? { pairs: body } : body }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     ledgertraceVendors: b.mutation({ query: () => ({ url: '/ledgertrace/vendors', method: 'GET' }) }), // a mutation: always the live list
     ledgertraceVendorMap: b.mutation({ query: body => ({ url: '/ledgertrace/vendors', method: 'PUT', body }), invalidatesTags: [{ type: 'List', id: 'owners' }] }),
     rentList: b.mutation({ query: params => ({ url: '/invoices/rent-list' + qs(params), responseHandler: r => (r.ok ? r.blob() : r.json()) }) }), // the Excel list; a mutation, so always fresh

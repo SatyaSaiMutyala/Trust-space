@@ -4,7 +4,9 @@
    with Ledger Trace's date, UTR, amount and TDS (backend services/ltMatch.js). Ledger Trace itself is never changed. */
 import { useMemo, useState } from 'react'
 import Box from '@mui/material/Box'
-import { closeDrawer, toast } from '../../store/store'
+import Autocomplete from '@mui/material/Autocomplete'
+import TextField from '@mui/material/TextField'
+import { closeDrawer, toast, S, useStore } from '../../store/store'
 import { callApi } from '../../app/store'
 import { refreshPortfolio } from '../../app/bootstrap'
 import { TODAY, perAdd, perLabel, inr, fmtD } from '../../domain/utils'
@@ -23,7 +25,7 @@ const ltMonth = m => (m.months?.length ? m.months.map(perLabel).join(', ') : /^\
 /** Why a pair needs a look: the month or the amount Ledger Trace has differs from ours. */
 function why(r, m) {
   const out = []
-  if (m.gap) out.push(`Ledger Trace files it under ${ltMonth(m)}`)
+  if (m.gap) out.push(m.far && m.gap > 2 ? `Ledger Trace files it under ${ltMonth(m)} — ${m.gap} months away, check it is this one` : `Ledger Trace files it under ${ltMonth(m)}`)
   if (m.amount !== 'net') out.push(m.amount ? `amount agrees on the ${m.amount === 'total' ? 'invoice total' : 'base'} (Ledger Trace net ${inr(m.net)}, here ${inr(r.net)})` : `amount differs: Ledger Trace ${inr(m.net)}, here ${inr(r.net)}`)
   return out.join(' · ')
 }
@@ -31,6 +33,7 @@ function why(r, m) {
 function Rows({ rows, pick, setPick, used }) {
   const all = rows.length && rows.every(r => pick[r.id])
   const toggleAll = () => setPick(p => { const n = { ...p }; rows.forEach(r => { if (all) delete n[r.id]; else if (r.match) n[r.id] = n[r.id] || r.match.key }); return n })
+  const label = o => `${o.ref} · ${ltMonth(o)} · ${inr(o.paidAmount)}${o.hand ? ' · hand entry' : ''}${o.far && o.gap > 2 ? ` · ${o.gap} months away` : ''}`
   return (
     <table className="tbl" style={{ width: '100%' }}>
       <thead><tr>
@@ -40,6 +43,20 @@ function Rows({ rows, pick, setPick, used }) {
       <tbody>{rows.map(r => {
         const key = pick[r.id] || r.match?.key
         const m = r.options.find(o => o.key === key) || r.match
+        if (!m) return (
+          <tr key={r.id}>
+            <td><input type="checkbox" disabled aria-label={`Mark ${r.number} paid`} /></td>
+            <td><b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span><div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.srn ? <> · AIMS <span className="mono">{r.srn}</span></> : null}</div></td>
+            <td className="num" style={NW}>{inr(r.net)}</td>
+            <td>
+              <select value="" onChange={e => e.target.value && setPick(p => ({ ...p, [r.id]: e.target.value }))} style={{ ...monthInput, padding: '3px 6px', maxWidth: '100%' }} aria-label={`Choose the Ledger Trace payment for ${r.number}`}>
+                <option value="">Choose the payment in Ledger Trace…</option>
+                {r.options.map(o => <option key={o.key} value={o.key}>{label(o)}</option>)}
+              </select>
+              <div className="small muted">{r.note}</div>
+            </td>
+          </tr>
+        )
         const clash = pick[r.id] && used[pick[r.id]] > 1
         return (
           <tr key={r.id}>
@@ -52,7 +69,7 @@ function Rows({ rows, pick, setPick, used }) {
             <td>
               {r.options.length > 1 ? (
                 <select value={key} onChange={e => setPick(p => ({ ...p, [r.id]: e.target.value }))} style={{ ...monthInput, padding: '3px 6px', maxWidth: '100%' }} aria-label={`Ledger Trace document for ${r.number}`}>
-                  {r.options.map(o => <option key={o.key} value={o.key}>{o.ref} · {ltMonth(o)} · {inr(o.paidAmount)}{o.hand ? ' · hand entry' : ''}</option>)}
+                  {r.options.map(o => <option key={o.key} value={o.key}>{label(o)}</option>)}
                 </select>
               ) : <span className="mono">{m.ref}</span>}
               <div className="small muted">Supplier Ledger: {m.ledger}{m.hand ? ' · entered by hand' : ''}</div>
@@ -73,6 +90,9 @@ export default function LtMatchDrawer() {
   const [upto, setUpto] = useState(lastMonth)
   const [types, setTypes] = useState(['Rent', 'Maintenance'])
   const [withAims, setWithAims] = useState(false)
+  const [property, setProperty] = useState(null)
+  useStore()
+  const props = useMemo(() => [...S.properties].sort((a, b) => String(a.name).localeCompare(String(b.name))), [S.properties]) // eslint-disable-line react-hooks/exhaustive-deps
   const [busy, setBusy] = useState('')
   const [data, setData] = useState(null)
   const [pick, setPick] = useState({}) // invoice id → Ledger Trace ref
@@ -81,13 +101,16 @@ export default function LtMatchDrawer() {
   const find = async (quiet = false) => {
     setBusy('find')
     try {
-      const r = await callApi('ltMatch', { from, upto, types, aims: withAims })
+      const r = await callApi('ltMatch', { from, upto, types, aims: withAims, propertyId: property?.id || '' })
       setData(r.data); setPick(Object.fromEntries(r.data.rows.filter(x => x.match?.sure).map(x => [x.id, x.match.key])))
       if (!quiet) toast(r.message, 'info')
     } catch (e) { toast(e.message, 'error') } finally { setBusy('') }
   }
-  const rows = data?.rows || []
+  const rows = useMemo(() => data?.rows || [], [data])
   const sure = rows.filter(r => r.match?.sure), check = rows.filter(r => r.match && !r.match.sure), none = rows.filter(r => !r.match)
+  const byHand = none.filter(r => r.options.length), bare = none.filter(r => !r.options.length)
+  const nos = useMemo(() => Object.fromEntries(rows.map(r => [r.id, r.number])), [rows])
+  const tickedFor = useMemo(() => Object.fromEntries(Object.entries(pick).map(([id, key]) => [key, id])), [pick])
   const used = useMemo(() => Object.values(pick).reduce((a, ref) => ({ ...a, [ref]: (a[ref] || 0) + 1 }), {}), [pick])
   const clash = Object.values(used).some(n => n > 1)
   const n = Object.keys(pick).length
@@ -95,7 +118,8 @@ export default function LtMatchDrawer() {
   const apply = async () => {
     setBusy('apply')
     try {
-      const r = await callApi('ltMatchApply', Object.entries(pick).map(([id, key]) => ({ id, key })))
+      const first = rows.map(x => x.period).sort()[0]
+      const r = await callApi('ltMatchApply', { pairs: Object.entries(pick).map(([id, key]) => ({ id, key })), from: [data.from, first].filter(Boolean).sort()[0] || '', upto })
       toast(r.message, r.data.failed ? 'warning' : 'success')
       await refreshPortfolio({ force: true })
       await find(true)
@@ -107,6 +131,9 @@ export default function LtMatchDrawer() {
     <DrawerLayout title="Match with Ledger Trace" sub="Rent and maintenance already paid in Ledger Trace but still unpaid here. Tick the ones that are right and mark them paid with Ledger Trace’s date, UTR and TDS. Nothing is changed in Ledger Trace."
       footer={<><Btn onClick={closeDrawer}>Close</Btn>{data ? <Btn primary disabled={!n || clash || !!busy} onClick={apply}>{busy === 'apply' ? 'Marking paid…' : `Mark ${n} as paid`}</Btn> : null}</>}>
       <Panel title={<h3>Which invoices</h3>} sub="Unpaid rent and maintenance here, in these months">
+        <Autocomplete size="small" options={props} value={property} onChange={(_, v) => { setProperty(v); setData(null); setPick({}) }}
+          getOptionLabel={p => `${p.name || ''}${p.code ? ` · ${p.code}` : ''}`} isOptionEqualToValue={(a, b) => a.id === b.id} sx={{ mb: 1.5, maxWidth: 460 }}
+          renderInput={p => <TextField {...p} label="Property" placeholder="All properties" helperText={property ? 'One property: every paid entry of its owner in Ledger Trace can be chosen by hand.' : 'Leave empty for all properties, or choose one to go property by property.'} />} />
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
           <label className="small">From <input type="month" value={from} onChange={e => setFrom(e.target.value)} style={monthInput} aria-label="From month" /></label>
           <label className="small">Up to <input type="month" value={upto} onChange={e => setUpto(e.target.value)} style={monthInput} aria-label="Up to month" /></label>
@@ -135,7 +162,8 @@ export default function LtMatchDrawer() {
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <StatusChip label={`${sure.length} match`} k="ok" />
             <StatusChip label={`${check.length} to check`} k="warn" />
-            <StatusChip label={`${none.length} not found`} k="idle" />
+            {byHand.length ? <StatusChip label={`${byHand.length} to choose`} k="warn" /> : null}
+            <StatusChip label={`${bare.length} not found`} k="idle" />
           </Box>
           {data.failed?.length ? (
             <Panel title={<h3>Not done</h3>}>
@@ -144,17 +172,37 @@ export default function LtMatchDrawer() {
           ) : null}
           {sure.length ? <Panel title={<h3>Match</h3>} sub="Same amount, same month in Ledger Trace — ticked"><Rows rows={sure} pick={pick} setPick={setPick} used={used} /></Panel> : null}
           {check.length ? <Panel title={<h3>Check these</h3>} sub="Ledger Trace has a payment, but its month or amount differs, or it was entered by hand — tick the ones that are right"><Rows rows={check} pick={pick} setPick={setPick} used={used} /></Panel> : null}
-          {none.length ? (
+          {byHand.length ? <Panel title={<h3>Choose by hand</h3>} sub="No payment of the same amount near this month — pick the right one from the owner’s Supplier Ledger, or leave it"><Rows rows={byHand} pick={pick} setPick={setPick} used={used} /></Panel> : null}
+          {bare.length ? (
             <Panel title={<h3>Not found in Ledger Trace</h3>} sub="Left unpaid here">
               <table className="tbl" style={{ width: '100%' }}>
                 <thead><tr><th style={{ textAlign: 'left' }}>Invoice here</th><th style={{ textAlign: 'right', paddingRight: 16 }}>Net</th><th style={{ textAlign: 'left' }}>Why</th></tr></thead>
-                <tbody>{none.map(r => (
+                <tbody>{bare.map(r => (
                   <tr key={r.id}>
                     <td><b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span><div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.srn ? <> · AIMS <span className="mono">{r.srn}</span></> : null}</div></td>
                     <td className="num" style={NW}>{inr(r.net)}</td>
                     <td className="small">{r.note}</td>
                   </tr>
                 ))}</tbody>
+              </table>
+            </Panel>
+          ) : null}
+          {data.ledger?.length ? (
+            <Panel title={<h3>Paid in Ledger Trace</h3>} sub={`What the Supplier Ledger has paid to ${property?.name || 'this property'}’s owners, by month`}>
+              <table className="tbl" style={{ width: '100%' }}>
+                <thead><tr><th style={{ textAlign: 'left' }}>Month</th><th style={{ textAlign: 'left' }}>Ledger Trace</th><th style={{ textAlign: 'right', paddingRight: 16 }}>Paid</th><th style={{ textAlign: 'left' }}>Paid on</th><th style={{ textAlign: 'left' }}>Here</th></tr></thead>
+                <tbody>{data.ledger.map(e => {
+                  const to = tickedFor[e.key] || (e.pairedTo && !nos[e.pairedTo] ? e.pairedTo : '')
+                  return (
+                    <tr key={e.key}>
+                      <td style={NW}>{ltMonth(e)}</td>
+                      <td><span className="mono">{e.ref}</span><div className="small muted">{e.ledger}{e.kind ? ` · ${e.kind}` : ''}{e.hand ? ' · hand entry' : ''}</div></td>
+                      <td className="num" style={NW}>{inr(e.paidAmount)}</td>
+                      <td className="small" style={NW}>{fmtD(e.paidOn)}{e.utr ? <div className="mono muted">{e.utr}</div> : null}</td>
+                      <td className="small">{tickedFor[e.key] ? <>Ticked for <span className="mono">{nos[to]}</span></> : to ? 'Already linked to an invoice here' : <span className="muted">—</span>}</td>
+                    </tr>
+                  )
+                })}</tbody>
               </table>
             </Panel>
           ) : null}

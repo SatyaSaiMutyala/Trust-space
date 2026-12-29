@@ -1886,6 +1886,18 @@ test('Match with Ledger Trace in bulk: unpaid rent finds its payment in the Supp
     const again = (await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-11', types: ['Rent'] })).body.data
     assert.equal(again.rows.some(r => r.id === sep.id || r.id === nov.id), false)
     assert.equal(again.rows.find(r => r.id === aug.id).match.key, ra.match.key)
+    // one property at a time: October can be paid by hand from any paid entry of his ledgers, nearest month first
+    const pid = (await call('GET', `/invoices/${oct.id}`)).body.data.propertyId
+    const one = (await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-11', types: ['Rent'], propertyId: pid })).body.data
+    assert.ok(one.rows.length && one.rows.every(r => r.propertyId === undefined || r.propertyId === pid))
+    const ro2 = one.rows.find(r => r.id === oct.id)
+    assert.equal(ro2.match, null); const far = ro2.options.find(o => o.ref === 'COS-25-401')
+    assert.ok(far && far.far && far.gap === 6, JSON.stringify(ro2.options))
+    assert.ok(one.ledger.some(e => e.ref === 'COS-25-401') && one.ledger.some(e => e.ref === rs.match.ref && e.pairedTo === sep.id) && !one.ledger.some(e => e.ref === 'GFP-25-902'))
+    assert.equal((await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-11', types: ['Rent'], propertyId: 'nope' })).body.data.rows.length, 0)
+    const byHand = await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: oct.id, key: far.key }], from: '2025-08', upto: '2025-11' })
+    assert.equal(byHand.body.data.done, 1, JSON.stringify(byHand.body))
+    assert.equal((await call('GET', `/invoices/${oct.id}`)).body.data.lt.ref, far.key)
     const ownerTok = (await tokenFor('sr.kondapalli@example.com')).accessToken
     assert.equal((await call('POST', '/ledgertrace/match', { upto: '2025-10' }, ownerTok)).status, 403)
     await models.invoices.deleteMany({ _id: { $in: gen.body.data.created.map(c => c.id) } })
