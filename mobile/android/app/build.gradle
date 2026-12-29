@@ -103,8 +103,8 @@ android {
         applicationId "com.app.truspace"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.0.2"
     }
     signingConfigs {
         // Play Store upload key: android/key.properties + android/app/truspace-upload.jks (private, not in git)

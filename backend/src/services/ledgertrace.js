@@ -144,6 +144,7 @@ export async function applyStatus(b) {
     if (b.paidOn) set.paidDate = String(b.paidOn).slice(0, 10)
     if (b.utr) set.utr = String(b.utr)
     if (b.paidAmount != null) set.paidAmount = +b.paidAmount
+    if (inv.tdsDeducted == null) set.tdsDeducted = +inv.tds || 0 // Ledger Trace pays the net: the invoice's TDS was cut
     if (b.mode) set.payMode = String(b.mode)
   }
   const text = `Ledger Trace ${b.ltRef || ''}: ${b.stageLabel || b.status}${b.status === 'Paid' && b.utr ? ` · UTR ${b.utr}` : ''}${b.note ? ` — ${b.note}` : ''}`
@@ -163,9 +164,9 @@ const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1
 /** Invoice types that can be synced, and how a Ledger Trace document's category says which it is ("PAYMENT TOWARDS
  *  MAINTENANCE…", "REPAIRS & MAINTENANCE", "MAINTANATNCE" typos; "RENT", "PAYMENT TOWARDS RENT…"). */
 export const SYNC_TYPES = ['Rent', 'Maintenance']
-const kindOf = d => /maint/i.test(d.category || '') ? 'Maintenance' : /\brent\b/i.test(d.category || '') ? 'Rent' : ''
+export const kindOf = d => /maint/i.test(d.category || '') ? 'Maintenance' : /\brent\b/i.test(d.category || '') ? 'Rent' : ''
 
-async function ltLookup(params) {
+export async function ltLookup(params) {
   const url = env.ledgertrace.url.replace(/\/+$/, '') + '/api/truspace/rent-lookup/?' + new URLSearchParams(params)
   let res
   try {
@@ -227,6 +228,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
     set.paidDate = d.paidOn || last.date || ''
     set.utr = d.utr || last.utr || ''
     set.paidAmount = d.paidAmount
+    if (inv.tdsDeducted == null) set.tdsDeducted = +d.tds > 0 ? +d.tds : +inv.tds || 0 // the TDS Ledger Trace cut, else the invoice's
     set.payMode = d.mode || last.mode || ''
     set.paidBy = 'Bank'
   }

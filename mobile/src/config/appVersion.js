@@ -2,8 +2,8 @@
    Android: android/app/build.gradle versionName / versionCode · iOS: Xcode target → General → Version / Build. */
 import { Platform } from 'react-native';
 
-export const ANDROID_VERSION = '1.0';
-export const ANDROID_BUILD = 1;
+export const ANDROID_VERSION = '1.0.2';
+export const ANDROID_BUILD = 2;
 export const IOS_VERSION = '1.0';
 export const IOS_BUILD = 1;
 /** This build's own version, as the stores show it. */

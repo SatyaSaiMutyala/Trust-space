@@ -15,7 +15,7 @@
  * }
  * makeCtx() fills defaults so a bare { today } works.
  */
-import { addMonths, addDays, daysFrom, dayCount, perAdd, perDiff, perLabel, fmtD, inr, toCsv } from './util.js'
+import { addMonths, addDays, daysFrom, dayCount, perAdd, perDiff, perLabel, fmtD, inr, toCsv, tdsCut } from './util.js'
 
 export function makeCtx(c = {}) {
   const owners = c.owners || [], props = c.props || []
@@ -150,9 +150,10 @@ export function openingEntries(leases, types, ownerId, ctx) {
   const e = []
   leases.forEach(L => obItems(L, types, ownerId).forEach(it => {
     const who = isMulti(L) && !ctx.ownerView ? ctx.ownerName(it.ownerId) + ' · ' : ''
-    e.push({ d: addDays((L.opening.asOf || OB_DATE), -1), o: -1, part: `${it.type} due for ${perLabel(it.period)} — opening balance`, sub: `${who}${ctx.propOf(L.propertyId)?.code || ''}${it.note ? ' · ' + it.note : ''}`, dr: +it.amount || 0, cr: 0, ob: { lease: L.id, item: it.id } })
-    if (+it.paidAmount) e.push({ d: it.paidOn || OB_DATE, o: 1, part: 'Payment received — opening balance', sub: `${who}${perLabel(it.period)} ${it.type.toLowerCase()} · UTR ${it.utr || '—'}`, dr: 0, cr: +it.paidAmount, ob: { lease: L.id, item: it.id } })
-    if (+it.tds) e.push({ d: it.paidOn || OB_DATE, o: 2, part: 'TDS deducted by TrustLab — opening balance', sub: `${who}${perLabel(it.period)} ${it.type.toLowerCase()}`, dr: 0, cr: +it.tds, ob: { lease: L.id, item: it.id } })
+    const t = { g: 'ob' + L.id + it.id, pn: ctx.propOf(L.propertyId)?.name || '', wn: ctx.ownerView ? '' : ctx.ownerName(it.ownerId) || '', kind: 'opening' }
+    e.push({ ...t, d: addDays((L.opening.asOf || OB_DATE), -1), p: it.period, o: -1, part: `${it.type} due for ${perLabel(it.period)} — opening balance`, sub: `${who}${ctx.propOf(L.propertyId)?.code || ''}${it.note ? ' · ' + it.note : ''}`, dr: +it.amount || 0, cr: 0, ob: { lease: L.id, item: it.id } })
+    if (+it.paidAmount) e.push({ ...t, d: it.paidOn || OB_DATE, p: it.period, o: 1, part: 'Payment received — opening balance', sub: `${who}${perLabel(it.period)} ${it.type.toLowerCase()} · UTR ${it.utr || '—'}`, dr: 0, cr: +it.paidAmount, ob: { lease: L.id, item: it.id } })
+    if (+it.tds) e.push({ ...t, d: it.paidOn || OB_DATE, p: it.period, o: 2, part: 'TDS deducted by TrustLab — opening balance', sub: `${who}${perLabel(it.period)} ${it.type.toLowerCase()}`, dr: 0, cr: +it.tds, ob: { lease: L.id, item: it.id } })
   }))
   return e
 }
@@ -318,10 +319,11 @@ export function rentStatusOf(L, ctx) {
 export function ledgerEntries(invs, ctx) {
   const e = []
   invs.forEach(i => {
-    e.push({ d: i.date, o: 0, part: `${i.type} invoice ${i.number} · ${perLabel(i.period)}`, sub: `${ctx.propOf(i.propertyId)?.code || ''}${i.gst ? ' · incl. GST ' + inr(i.gst) : i.rcm ? ' · GST under RCM paid by TrustLab' : ''}`, dr: i.total, cr: 0, inv: i.id })
+    const t = { g: 'iv' + i.id, pn: ctx.propOf(i.propertyId)?.name || '', wn: ctx.ownerView ? '' : ctx.ownerName(i.ownerId) || '', no: i.number, kind: i.paidBy === 'Deposit' ? 'deposit' : 'invoice' }
+    e.push({ ...t, d: i.date, p: i.period, o: 0, part: `${i.type} invoice ${i.number} · ${perLabel(i.period)}`, sub: `${ctx.propOf(i.propertyId)?.code || ''}${i.gst ? ' · incl. GST ' + inr(i.gst) : i.rcm ? ' · GST under RCM paid by TrustLab' : ''}`, dr: i.total, cr: 0, inv: i.id })
     if (i.status === 'Paid') {
-      e.push({ d: i.paidDate || i.date, o: 1, part: i.paidBy === 'Deposit' ? 'Adjusted against security deposit' : 'Payment received', sub: i.paidBy === 'Deposit' ? `Agreed with owner · against ${i.number}` : `UTR ${i.utr || '—'} · against ${i.number}`, dr: 0, cr: +i.paidAmount || 0, inv: i.id })
-      if (+i.tdsDeducted) e.push({ d: i.paidDate || i.date, o: 2, part: 'TDS deducted by TrustLab', sub: 'Credited to your PAN — reflects in Form 26AS / 16A', dr: 0, cr: +i.tdsDeducted, inv: i.id })
+      e.push({ ...t, d: i.paidDate || i.date, p: i.period, o: 1, part: i.paidBy === 'Deposit' ? 'Adjusted against security deposit' : 'Payment received', sub: i.paidBy === 'Deposit' ? `Agreed with owner · against ${i.number}` : `UTR ${i.utr || '—'} · against ${i.number}`, dr: 0, cr: +i.paidAmount || 0, inv: i.id })
+      if (tdsCut(i)) e.push({ ...t, d: i.paidDate || i.date, p: i.period, o: 2, part: 'TDS deducted by TrustLab', sub: 'Credited to your PAN — reflects in Form 26AS / 16A', dr: 0, cr: tdsCut(i), inv: i.id })
     }
   })
   return e.sort((a, b) => a.d.localeCompare(b.d) || a.o - b.o)
@@ -333,9 +335,10 @@ export function depAdjEntries(leases, ownerId, ctx) {
   leases.forEach(L => depAdjs(L, ownerId).forEach(a => {
     if (a.period > CUR) return; if (ctx.invoices.some(i => i.leaseId === L.id && i.type === 'Rent' && i.period === a.period && (i.ownerId || L.ownerId) === a.ownerId && i.status !== 'Rejected')) return
     const x = schedRow(L, a.period, ctx)?.split?.find(y => y.ownerId === a.ownerId); if (!x) return; const rr = x.rent - x.adj; const who = isMulti(L) && !ctx.ownerView ? ctx.ownerName(a.ownerId) + ' · ' : ''
-    e.push({ d: a.period + '-01', o: 0, part: `Rent for ${perLabel(a.period)} — as per agreement`, sub: `${who}${ctx.propOf(L.propertyId)?.code || ''} · no separate invoice`, dr: rr + (x.mode === 'Forward' ? Math.round(rr * 0.18) : 0), cr: 0 })
-    e.push({ d: a.period + '-01', o: 1, part: 'Adjusted against security deposit', sub: `${who}agreed ${fmtD(a.consent?.on || a.createdAt)}${a.consent?.ref ? ' · ' + a.consent.ref : ''}`, dr: 0, cr: +a.amount || 0 })
-    if (+a.tds) e.push({ d: a.period + '-01', o: 2, part: 'TDS deducted by TrustLab', sub: `${who}on rent settled from deposit`, dr: 0, cr: +a.tds })
+    const t = { g: 'da' + L.id + a.period + a.ownerId, pn: ctx.propOf(L.propertyId)?.name || '', wn: ctx.ownerView ? '' : ctx.ownerName(a.ownerId) || '', kind: 'deposit' }
+    e.push({ ...t, d: a.period + '-01', p: a.period, o: 0, part: `Rent for ${perLabel(a.period)} — as per agreement`, sub: `${who}${ctx.propOf(L.propertyId)?.code || ''} · no separate invoice`, dr: rr + (x.mode === 'Forward' ? Math.round(rr * 0.18) : 0), cr: 0 })
+    e.push({ ...t, d: a.period + '-01', p: a.period, o: 1, part: 'Adjusted against security deposit', sub: `${who}agreed ${fmtD(a.consent?.on || a.createdAt)}${a.consent?.ref ? ' · ' + a.consent.ref : ''}`, dr: 0, cr: +a.amount || 0 })
+    if (+a.tds) e.push({ ...t, d: a.period + '-01', p: a.period, o: 2, part: 'TDS deducted by TrustLab', sub: `${who}on rent settled from deposit`, dr: 0, cr: +a.tds })
   }))
   return e
 }

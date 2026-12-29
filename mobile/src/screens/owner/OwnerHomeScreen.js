@@ -46,7 +46,7 @@ export default function OwnerHomeScreen() {
     <Screen tabs>
       <View style={styles.top}>
         <View>
-          <AppText variant="body" color="muted" style={styles.greet}>Namaskaram,</AppText>
+          <AppText variant="body" color="muted" style={styles.greet}>Namaste,</AppText>
           <AppText variant="display">{firstName(user?.name)} garu</AppText>
         </View>
         <View style={styles.icons}>

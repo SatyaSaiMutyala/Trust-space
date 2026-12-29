@@ -14,6 +14,7 @@ import { Router } from 'express'
 import { requireAuth, requireRole } from '../middleware/auth.js'
 import { env } from '../config/env.js'
 import { sendToLedgerTrace, applyStatus, statusKeyOk, ledgerTraceOn, ledgerTraceFrom, ledgerTraceVendors, syncFromLedgerTrace, syncMonthFromLedgerTrace, SYNC_TYPES } from '../services/ledgertrace.js'
+import { matchPreview, matchApply } from '../services/ltMatch.js'
 import { models, toApi } from '../models/index.js'
 import { notify } from '../services/notify.js'
 import { ok } from '../utils/respond.js'
@@ -104,6 +105,28 @@ router.post('/sync', requireAuth, requireRole('admin', 'staff'), async (req, res
   const r = await syncMonthFromLedgerTrace(period, req.user.name || req.user.email, { ownerIds, type })
   const msg = r.rows.length ? [`${r.synced} of ${r.rows.length} synced`, r.choose ? `${r.choose} to choose` : '', r.failed ? `${r.failed} not found` : '', r.noCode ? `${r.noCode} without a vendor code` : ''].filter(Boolean).join(' · ') + '.' : `No invoices of owners with a vendor code for that month${r.noCode ? ` (${r.noCode} without a vendor code)` : ''}.`
   return ok(res, msg, r)
+})
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
+/** Bulk match: find the paid Ledger Trace document of each unpaid rent / maintenance invoice up to a month (reads only). */
+router.post('/match', requireAuth, requireRole('admin', 'staff'), async (req, res) => {
+  const upto = String(req.body?.upto || ''), from = req.body?.from ? String(req.body.from) : ''
+  if (!MONTH.test(upto)) throw badRequest('“Up to” must be a month like 2026-11.', { upto: 'Bad month' })
+  if (from && (!MONTH.test(from) || from > upto)) throw badRequest('“From” must be a month on or before “Up to”.', { from: 'Bad month' })
+  const types = (Array.isArray(req.body?.types) && req.body.types.length ? req.body.types.map(String) : SYNC_TYPES).filter(t => SYNC_TYPES.includes(t))
+  if (!types.length) throw badRequest('Choose Rent, Maintenance or both.')
+  const r = await matchPreview({ from, upto, types })
+  const c = r.counts
+  return ok(res, c.invoices ? `${c.invoices} unpaid invoice${c.invoices === 1 ? '' : 's'}: ${c.sure} match, ${c.check} to check, ${c.none} not found in Ledger Trace.` : 'No unpaid invoices in those months.', r)
+})
+
+/** Bulk match: apply the ticked pairs [{ id, ref }] — each invoice takes its document's payment from Ledger Trace. */
+router.post('/match/apply', requireAuth, requireRole('admin', 'staff'), async (req, res) => {
+  const pairs = (Array.isArray(req.body?.pairs) ? req.body.pairs : []).map(p => ({ id: String(p?.id || ''), ref: String(p?.ref || '') })).filter(p => p.id && p.ref)
+  if (!pairs.length) throw badRequest('Tick at least one invoice to mark paid.')
+  if (pairs.length > 500) throw badRequest('At most 500 at a time.')
+  const r = await matchApply(pairs, req.user.name || req.user.email)
+  return ok(res, `${r.done} invoice${r.done === 1 ? '' : 's'} marked paid from Ledger Trace${r.failed ? ` · ${r.failed} not done` : ''}.`, r)
 })
 
 export default router

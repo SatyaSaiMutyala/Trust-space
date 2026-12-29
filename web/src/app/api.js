@@ -116,6 +116,10 @@ export const api = createApi({
     legalContracts: b.mutation({ query: propertyId => ({ url: `/legal/contracts?propertyId=${encodeURIComponent(propertyId)}`, method: 'GET' }) }),
     legalContract: b.mutation({ query: id => ({ url: `/legal/contracts/${encodeURIComponent(id)}`, method: 'GET' }) }),
     ledgertraceSync: b.mutation({ query: ({ id, ref }) => ({ url: `/ledgertrace/sync/${encodeURIComponent(id)}`, method: 'POST', body: ref ? { ref } : {} }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
+    ledgertraceConfig: b.query({ query: () => '/ledgertrace/config' }),
+    /* bulk: find each unpaid rent / maintenance invoice's paid document in Ledger Trace (reads only), then apply the ticked pairs */
+    ltMatch: b.mutation({ query: body => ({ url: '/ledgertrace/match', method: 'POST', body }) }),
+    ltMatchApply: b.mutation({ query: pairs => ({ url: '/ledgertrace/match/apply', method: 'POST', body: { pairs } }), invalidatesTags: [{ type: 'List', id: 'invoices' }] }),
     ledgertraceVendors: b.mutation({ query: () => ({ url: '/ledgertrace/vendors', method: 'GET' }) }), // a mutation: always the live list
     ledgertraceVendorMap: b.mutation({ query: body => ({ url: '/ledgertrace/vendors', method: 'PUT', body }), invalidatesTags: [{ type: 'List', id: 'owners' }] }),
     rentList: b.mutation({ query: params => ({ url: '/invoices/rent-list' + qs(params), responseHandler: r => (r.ok ? r.blob() : r.json()) }) }), // the Excel list; a mutation, so always fresh
@@ -185,4 +189,4 @@ export const api = createApi({
   }),
 })
 
-export const { useListQuery, useAimsConfigQuery } = api
+export const { useListQuery, useAimsConfigQuery, useLedgertraceConfigQuery } = api

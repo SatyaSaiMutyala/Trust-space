@@ -4,7 +4,7 @@
  *   leases: [...]     — leases in the workspace
  *   tdsDocs: kind => [...]  — 'challan' / 'return' documents of the workspace (TrustLab or a franchise partner)
  */
-import { perAdd, by, toCsv } from './util.js'
+import { perAdd, by, toCsv, tdsCut } from './util.js'
 import { TDS_BASE, tdsRate, obItems, depAdjs, schedule } from './lease.js'
 
 export const TDS_SEC = 'Rent — land & building (s.393 of the Income-tax Act 2025; formerly s.194-I(b))'
@@ -24,7 +24,7 @@ export const TST = { Deposited: 'ok', 'Deposited late': 'warn', Due: 'warn', Ove
 export function tdsEntries(ctx) {
   const CUR = ctx.today.slice(0, 7)
   const e = []; const tag = o => Object.assign({ rate: o.base ? Math.round(o.tds / o.base * 1000) / 10 : TDS_BASE }, o)
-  ctx.invoices.filter(i => i.status === 'Paid' && +i.tdsDeducted > 0).forEach(i => e.push(tag({ date: i.paidDate || i.date, ownerId: i.ownerId, propertyId: i.propertyId, base: +i.base || 0, tds: +i.tdsDeducted, src: `${i.type} invoice ${i.number}${i.paidBy === 'Deposit' ? ' (settled from deposit)' : ''}`, per: i.period })))
+  ctx.invoices.filter(i => i.status === 'Paid' && tdsCut(i) > 0).forEach(i => e.push(tag({ date: i.paidDate || i.date, ownerId: i.ownerId, propertyId: i.propertyId, base: +i.base || 0, tds: tdsCut(i), src: `${i.type} invoice ${i.number}${i.paidBy === 'Deposit' ? ' (settled from deposit)' : ''}`, per: i.period })))
   ctx.leases.forEach(L => {
     obItems(L).forEach(it => { if (+it.tds > 0 && it.paidOn) e.push(tag({ date: it.paidOn, ownerId: it.ownerId, propertyId: L.propertyId, base: Math.round(+it.tds / (tdsRate(it.ownerId, it.paidOn, ctx) / 100)), tds: +it.tds, src: `Opening balance · ${it.type} ${perLabelOf(it.period)}`, per: it.period })) })
     depAdjs(L).forEach(a => { if (!(+a.tds > 0) || a.period > CUR) return; if (ctx.invoices.some(i => i.leaseId === L.id && i.type === 'Rent' && i.period === a.period && i.ownerId === a.ownerId && i.status !== 'Rejected')) return; e.push(tag({ date: a.period + '-01', ownerId: a.ownerId, propertyId: L.propertyId, base: Math.round(+a.tds / (tdsRate(a.ownerId, a.period + '-01', ctx) / 100)), tds: +a.tds, src: `Rent ${perLabelOf(a.period)} settled from deposit`, per: a.period })) })

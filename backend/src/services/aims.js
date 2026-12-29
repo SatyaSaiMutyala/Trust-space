@@ -132,6 +132,7 @@ async function applyStatus(inv, row, ltDown) {
   if (paid) {
     set.paidDate = lt.paidOn || ''; set.utr = lt.utr || ''; set.paidBy = 'Bank'
     if (lt.paidAmount != null) set.paidAmount = +lt.paidAmount
+    if (inv.tdsDeducted == null) set.tdsDeducted = +inv.tds || 0 // AIMS pays the net: the invoice's TDS was cut
   }
   return write(set, `${row.srn}${lt?.ref ? ` · Ledger Trace ${lt.ref}` : ''}: ${row.label}${paid && lt.utr ? ` · UTR ${lt.utr}` : ''}${aims.note ? ` — ${aims.note}` : ''}`)
 }

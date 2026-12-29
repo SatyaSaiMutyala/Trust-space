@@ -30,3 +30,7 @@ export const by = (k, dir = 1) => (a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 
 export const num = v => v === '' || v == null ? 0 : +v
 /** Rows → CSV text, every cell quoted (same format as the prototype's downloads). */
 export const toCsv = rows => rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n')
+
+/** TDS cut from a paid invoice. Recorded as tdsDeducted when paid here; payments that came back from AIMS or Ledger
+    Trace carried only the amount paid (the net), so for those the invoice's own TDS is what was cut. */
+export const tdsCut = i => (i.tdsDeducted === undefined || i.tdsDeducted === null || i.tdsDeducted === '' ? +i.tds || 0 : +i.tdsDeducted || 0)

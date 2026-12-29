@@ -208,7 +208,7 @@ export const signoff = {
 };
 
 export const ownerHome = {
-  greeting: 'Namaskaram,', name: 'Narsimha garu',
+  greeting: 'Namaste,', name: 'Narsimha garu',
   hero: { amount: '₹99,000', sub: 'coming to you by 7 Nov', value: 0.68, steps: [{ label: 'Sent', value: '3 Oct' }, { label: 'Checked', value: '6 Oct' }, { label: 'Approving', value: 'now', current: true }, { label: 'Paid', value: 'soon' }], note: 'October rent, Bypass Road Lab, after TDS' },
   todo: [
     { icon: 'pencil', title: 'Sign the handover check', sub: 'Wyra Road CC', to: 'OwnerCheckSign' },
