@@ -115,7 +115,7 @@ router.post('/match', requireAuth, requireRole('admin', 'staff'), async (req, re
   if (from && (!MONTH.test(from) || from > upto)) throw badRequest('“From” must be a month on or before “Up to”.', { from: 'Bad month' })
   const types = (Array.isArray(req.body?.types) && req.body.types.length ? req.body.types.map(String) : SYNC_TYPES).filter(t => SYNC_TYPES.includes(t))
   if (!types.length) throw badRequest('Choose Rent, Maintenance or both.')
-  const r = await matchPreview({ from, upto, types })
+  const r = await matchPreview({ from, upto, types, aims: req.body?.aims === true })
   const c = r.counts
   return ok(res, c.invoices ? `${c.invoices} unpaid invoice${c.invoices === 1 ? '' : 's'}: ${c.sure} match, ${c.check} to check, ${c.none} not found in Ledger Trace.` : 'No unpaid invoices in those months.', r)
 })

@@ -1853,7 +1853,7 @@ test('Match with Ledger Trace in bulk: unpaid rent finds its payment in the Supp
     // his ledgers there: one under "K Srinivasa Rao" (August's rent filed as September; September's), one under an
     // old spelling with November paid by a journal; a water bill and someone else's ledger are never taken
     ledgers = [
-      { name: 'K Srinivasa Rao', bills: [bill('COS-25-801', '2025-09', A), bill('COS-25-901', '2025-09', S2), bill('GFP-25-902', '2025-09', 1892, { category: 'PAYMENT TOWARDS WATER BILL' })], other: [] },
+      { name: 'K Srinivasa Rao', bills: [bill('COS-25-801', '2025-09', A), bill('COS-25-901', '2025-09', S2), bill('GFP-25-902', '2025-09', 1892, { category: 'PAYMENT TOWARDS WATER BILL' }), bill('COS-25-401', '2025-04', S2)], other: [] }, // April: same amount, too far
       { name: 'SRINIVASA RAO KONDAPALLI (OLD)', bills: [], other: [{ date: '2025-11-20', type: 'Journal', ref: 'JV-7', narr: 'Rent Nov 2025 paid by hand', dr: N, cr: 0, months: ['2025-11'] }] },
       { name: 'P Srinivasa Rao', bills: [bill('COS-25-999', '2025-10', 12345)], other: [] },
     ]
@@ -1868,6 +1868,8 @@ test('Match with Ledger Trace in bulk: unpaid rent finds its payment in the Supp
     assert.equal(ra.match.sure, false); assert.equal(ra.match.gap, 1)                                   // filed a month later: check
     assert.equal(rn.match.hand, true); assert.equal(rn.match.sure, false); assert.equal(rn.match.ledger, 'SRINIVASA RAO KONDAPALLI (OLD)') // a journal: check
     assert.equal(ro.match, null); assert.ok(ro.note)
+    assert.ok(pre.body.data.rows.every(r => r.options.every(o => o.ref !== 'COS-25-401'))) // five months away: never offered
+    assert.ok(pre.body.data.counts.total >= 4 && pre.body.data.counts.unpaid >= 4 && pre.body.data.counts.inRange >= 4, JSON.stringify(pre.body.data.counts))
     assert.ok(asked.some(a => a.names.length) && asked.every(a => a.from <= '2025-07-01'))
     assert.notEqual((await call('GET', `/invoices/${sep.id}`)).body.data.status, 'Paid')              // looking changes nothing
     assert.equal((await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: aug.id, key: rs.match.key }, { id: sep.id, key: rs.match.key }] })).status, 400)

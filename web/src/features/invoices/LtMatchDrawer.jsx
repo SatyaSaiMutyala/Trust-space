@@ -46,7 +46,7 @@ function Rows({ rows, pick, setPick, used }) {
             <td><input type="checkbox" checked={!!pick[r.id]} onChange={e => setPick(p => { const n = { ...p }; if (e.target.checked) n[r.id] = key; else delete n[r.id]; return n })} aria-label={`Mark ${r.number} paid`} /></td>
             <td>
               <b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span>
-              <div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.vendorCode ? ` (${r.vendorCode})` : ''}</div>
+              <div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.srn ? <> · AIMS <span className="mono">{r.srn}</span></> : null}</div>
             </td>
             <td className="num" style={NW}>{inr(r.net)}</td>
             <td>
@@ -72,6 +72,7 @@ export default function LtMatchDrawer() {
   const [from, setFrom] = useState(fyStart(lastMonth))
   const [upto, setUpto] = useState(lastMonth)
   const [types, setTypes] = useState(['Rent', 'Maintenance'])
+  const [withAims, setWithAims] = useState(false)
   const [busy, setBusy] = useState('')
   const [data, setData] = useState(null)
   const [pick, setPick] = useState({}) // invoice id → Ledger Trace ref
@@ -80,7 +81,7 @@ export default function LtMatchDrawer() {
   const find = async (quiet = false) => {
     setBusy('find')
     try {
-      const r = await callApi('ltMatch', { from, upto, types })
+      const r = await callApi('ltMatch', { from, upto, types, aims: withAims })
       setData(r.data); setPick(Object.fromEntries(r.data.rows.filter(x => x.match?.sure).map(x => [x.id, x.match.key])))
       if (!quiet) toast(r.message, 'info')
     } catch (e) { toast(e.message, 'error') } finally { setBusy('') }
@@ -110,6 +111,7 @@ export default function LtMatchDrawer() {
           <label className="small">From <input type="month" value={from} onChange={e => setFrom(e.target.value)} style={monthInput} aria-label="From month" /></label>
           <label className="small">Up to <input type="month" value={upto} onChange={e => setUpto(e.target.value)} style={monthInput} aria-label="Up to month" /></label>
           {['Rent', 'Maintenance'].map(t => <Box key={t} component="button" type="button" aria-pressed={types.includes(t)} sx={chip(types.includes(t))} onClick={() => setTypes(types.includes(t) ? types.filter(x => x !== t) : [...types, t])}>{t}</Box>)}
+          <Box component="button" type="button" aria-pressed={withAims} sx={chip(withAims)} onClick={() => setWithAims(!withAims)} title="Invoices sent to AIMS normally get their paid status from AIMS. Include them when AIMS has not reported them paid.">Also invoices in AIMS</Box>
           <Btn primary={!data} disabled={!!err || !!busy} onClick={() => find()}>{busy === 'find' ? 'Looking in Ledger Trace…' : data ? 'Look again' : 'Find in Ledger Trace'}</Btn>
         </Box>
         {err ? <p className="small" style={{ color: 'var(--bad)', margin: '10px 0 0' }}>{err}</p> : null}
@@ -118,11 +120,22 @@ export default function LtMatchDrawer() {
 
       {data ? (
         <>
+          {data.counts.total !== undefined ? (
+            <Panel title={<h3>What is looked at</h3>}>
+              <p className="small" style={{ margin: 0 }}>
+                {types.join(' and ')} invoices here: <b>{data.counts.total}</b> · paid <b>{data.counts.paid}</b>{data.counts.rejected ? <> · rejected {data.counts.rejected}</> : null} · unpaid <b>{data.counts.unpaid}</b>
+              </p>
+              <ul className="small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                <li><b>{data.counts.inRange}</b> unpaid in {perLabel(from || upto)}{from && from !== upto ? ` – ${perLabel(upto)}` : ''}{data.counts.viaAims ? <> — of them <b>{data.counts.viaAims}</b> in AIMS{data.counts.aims ? ' (included)' : ' (left out: tick “Also invoices in AIMS” to include them)'}</> : null}</li>
+                {data.counts.later ? <li><b>{data.counts.later}</b> unpaid after {perLabel(upto)} — move “Up to” to include them</li> : null}
+                {data.counts.earlier ? <li><b>{data.counts.earlier}</b> unpaid before {perLabel(from)} — move “From” to include them</li> : null}
+              </ul>
+            </Panel>
+          ) : null}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <StatusChip label={`${sure.length} match`} k="ok" />
             <StatusChip label={`${check.length} to check`} k="warn" />
             <StatusChip label={`${none.length} not found`} k="idle" />
-            {data.counts.viaAims ? <StatusChip label={`${data.counts.viaAims} in AIMS — status comes from AIMS`} k="idle" /> : null}
           </Box>
           {data.failed?.length ? (
             <Panel title={<h3>Not done</h3>}>
@@ -137,7 +150,7 @@ export default function LtMatchDrawer() {
                 <thead><tr><th style={{ textAlign: 'left' }}>Invoice here</th><th style={{ textAlign: 'right', paddingRight: 16 }}>Net</th><th style={{ textAlign: 'left' }}>Why</th></tr></thead>
                 <tbody>{none.map(r => (
                   <tr key={r.id}>
-                    <td><b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span><div className="small muted"><span className="mono">{r.number}</span> · {r.owner}</div></td>
+                    <td><b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span><div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.srn ? <> · AIMS <span className="mono">{r.srn}</span></> : null}</div></td>
                     <td className="num" style={NW}>{inr(r.net)}</td>
                     <td className="small">{r.note}</td>
                   </tr>

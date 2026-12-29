@@ -23,6 +23,8 @@ const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1
 const perAdd = (p, n) => { const d = new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 const perGap = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7))
 const lastDay = p => new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7), 0)).toISOString().slice(0, 10)
+/** Is Ledger Trace's month m within one month before to two months after our month p? */
+const inWindow = (p, m) => { const g = perGap(p, m); return g >= -1 && g <= 2 }
 const inr = n => '₹' + Math.round(+n || 0).toLocaleString('en-IN')
 const DOWN = /could not be reached|did not answer|update Ledger Trace/
 const SYSTEM = { _id: 'ledgertrace', name: 'Ledger Trace', role: 'system' }
@@ -69,7 +71,8 @@ function entriesOf(L) {
 /** How well a paid entry fits an invoice: { score, amount: 'net'|'total'|'base'|'', gap }. */
 function fit(inv, e) {
   const amount = near(e.paidAmount, inv.net) || near(e.net, inv.net) ? 'net' : near(e.total, inv.total) || near(e.paidAmount + e.tds, inv.total) ? 'total' : near(e.total, inv.base) ? 'base' : ''
-  const ms = e.months.length ? e.months : [String(e.paidOn).slice(0, 7)]
+  const ms = (e.months.length ? e.months : [String(e.paidOn).slice(0, 7)]).filter(m => inWindow(inv.period, m))
+  if (!ms.length) return { score: -1, amount: '', gap: 99 } // its month is too far from ours: never this invoice's
   const gap = Math.min(...ms.map(m => Math.abs(perGap(inv.period, m))))
   return { score: (amount === 'net' ? 6 : amount ? 5 : 0) + (gap === 0 ? 3 : gap === 1 ? 1 : 0) + (e.kind === inv.type ? 1 : 0) - (e.hand ? 1 : 0), amount, gap }
 }
@@ -91,13 +94,23 @@ async function readLedgers(owners, from, upto) {
  * Find the pairs. { from, upto: 'YYYY-MM', types } →
  * { rows: [{ invoice…, ledgers, match: {entry…, amount, gap, sure} | null, options: [entry…], note }], counts }
  */
-export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
+export async function matchPreview({ from, upto, types = SYNC_TYPES, aims = false }) {
   if (!ledgerTraceOn()) throw badRequest('Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).')
+  // every rent / maintenance invoice, to say what is shown and why the rest is not
+  const every = await models.invoices.find({ type: { $in: types } }, { status: 1, period: 1, aims: 1 }).lean()
+  const unpaid = x => !['Paid', 'Rejected'].includes(x.status)
+  const inRange = x => x.period <= upto && (!from || x.period >= from)
+  const left = {
+    total: every.length, paid: every.filter(x => x.status === 'Paid').length, rejected: every.filter(x => x.status === 'Rejected').length,
+    unpaid: every.filter(unpaid).length,
+    later: every.filter(x => unpaid(x) && x.period > upto).length, earlier: every.filter(x => unpaid(x) && from && x.period < from).length,
+  }
   const q = { type: { $in: types }, status: { $nin: ['Paid', 'Rejected'] }, period: { $lte: upto, ...(from ? { $gte: from } : {}) } }
   const all = await models.invoices.find(q).sort({ period: 1, number: 1 }).lean()
   const viaAims = all.filter(i => i.aims?.srn).length
-  const invs = all.filter(i => !i.aims?.srn)
-  if (!invs.length) return { from: from || null, upto, types, rows: [], counts: { invoices: 0, sure: 0, check: 0, none: 0, viaAims } }
+  const invs = aims ? all : all.filter(i => !i.aims?.srn)
+  const counts0 = { ...left, inRange: every.filter(x => unpaid(x) && inRange(x)).length, viaAims, aims }
+  if (!invs.length) return { from: from || null, upto, types, rows: [], counts: { ...counts0, invoices: 0, sure: 0, check: 0, none: 0 } }
   const [owners, props] = await Promise.all([
     models.owners.find({ _id: { $in: [...new Set(invs.map(i => i.ownerId))] } }, { name: 1, vendorCode: 1, vendorName: 1 }).lean(),
     models.properties.find({ _id: { $in: [...new Set(invs.map(i => i.propertyId))] } }, { name: 1, code: 1 }).lean(),
@@ -109,16 +122,19 @@ export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
   const rows = invs.map(i => {
     const o = O[i.ownerId] || {}, p = P[i.propertyId] || {}
     const names = byOwner[i.ownerId] || []
-    const base = { id: i._id, number: i.number, type: i.type, period: i.period, status: i.status, net: i.net, total: i.total, tds: i.tds || 0, owner: o.name || '', property: p.name || '', propertyCode: p.code || '', ledgers: names }
+    const base = { id: i._id, number: i.number, type: i.type, period: i.period, status: i.status, srn: i.aims?.srn || '', net: i.net, total: i.total, tds: i.tds || 0, owner: o.name || '', property: p.name || '', propertyCode: p.code || '', ledgers: names }
     if (!names.length) return { ...base, cands: [], note: `No ledger in Ledger Trace’s Supplier Ledger with the name “${o.name || ''}”.` }
     const mine = names.flatMap(n => entries[n] || [])
       .filter(e => (!e.linkedTo || e.linkedTo === i._id) && (!linked.has(e.key) || linked.get(e.key) === i._id))
       .filter(e => e.kind === i.type || !e.kind)
-    const cands = mine.filter(e => e.paid).map(e => ({ e, ...fit(i, e) })).filter(c => c.amount || (c.gap === 0 && !c.e.hand))
-    const part = mine.filter(e => e.part && fit(i, e).gap <= 1)
+    const cands = mine.filter(e => e.paid).map(e => ({ e, ...fit(i, e) })).filter(c => c.score >= 0 && (c.amount || (c.gap === 0 && !c.e.hand)))
+    const near3 = mine.filter(e => fit(i, e).score >= 0) // what the ledger has in our months, whatever the amount
+    const part = near3.filter(e => e.part)
+    const seenTxt = near3.slice(0, 4).map(e => `${e.ref} (${e.months.join(', ') || String(e.paidOn).slice(0, 7)}) ${e.paid ? 'paid' : e.part ? 'part paid' : 'unpaid'} ${inr(e.paid || e.part ? e.paidAmount : e.net)}`).join('; ')
     const note = cands.length ? ''
       : part.length ? `Part paid in Ledger Trace: ${part.slice(0, 2).map(e => `${e.ref} — ${inr(e.paidAmount)} of ${inr(e.net)}`).join(', ')}.`
-      : `Nothing paid for this amount around ${i.period} in ${names.join(' / ')}.`
+      : near3.length ? `No payment of ${inr(i.net)} in ${names.join(' / ')} for ${i.period} (±). It has: ${seenTxt}.`
+      : `${names.join(' / ')} has nothing for ${i.period} or the months beside it.`
     return { ...base, cands, note }
   })
 
@@ -135,7 +151,7 @@ export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
     const note = r.match ? '' : cands.length ? 'Its Ledger Trace entry fits another invoice better.' : r.note
     return { ...r, match: r.match || null, options, note }
   })
-  const counts = { invoices: out.length, sure: out.filter(r => r.match?.sure).length, check: out.filter(r => r.match && !r.match.sure).length, none: out.filter(r => !r.match).length, viaAims }
+  const counts = { ...counts0, invoices: out.length, sure: out.filter(r => r.match?.sure).length, check: out.filter(r => r.match && !r.match.sure).length, none: out.filter(r => !r.match).length, viaAims }
   return { from: from || null, upto, types, rows: out, counts }
 }
 
@@ -158,7 +174,6 @@ export async function matchApply(pairs, by) {
     const no = (message) => rows.push({ id, key, ok: false, message })
     if (!inv) { no('Invoice not found.'); continue }
     if (inv.status === 'Paid' || inv.status === 'Rejected') { no(`${inv.number} is ${inv.status.toLowerCase()} already.`); continue }
-    if (inv.aims?.srn) { no(`${inv.number} is in AIMS as ${inv.aims.srn}: its status comes from there.`); continue }
     if (taken.has(key) && taken.get(key) !== id) { no(`${key} is already linked to another invoice here.`); continue }
     const e = (byOwner[inv.ownerId] || []).flatMap(n => entries[n] || []).find(x => x.key === key)
     if (!e) { no(`${inv.number}: that entry was not found in the owner’s Supplier Ledger.`); continue }
@@ -170,7 +185,7 @@ export async function matchApply(pairs, by) {
       ...(inv.tdsDeducted == null ? { tdsDeducted: e.tds > 0 ? e.tds : +inv.tds || 0 } : {}),
       lt: { ref: key, ledger: e.ledger, synced: true, syncedAt: at, by, doc: { ...e } }, updatedAt: at,
     }
-    const text = `Marked paid from Ledger Trace’s Supplier Ledger (${e.ledger}): ${e.ref} · paid ${set.paidDate}${e.utr ? ` · UTR ${e.utr}` : ''} · ${inr(e.paidAmount)}${near(e.paidAmount, inv.net) ? '' : ` (net here ${inr(inv.net)})`}`
+    const text = `${inv.aims?.srn ? `In AIMS as ${inv.aims.srn}; ` : ''}Marked paid from Ledger Trace’s Supplier Ledger (${e.ledger}): ${e.ref} · paid ${set.paidDate}${e.utr ? ` · UTR ${e.utr}` : ''} · ${inr(e.paidAmount)}${near(e.paidAmount, inv.net) ? '' : ` (net here ${inr(inv.net)})`}`
     await models.invoices.updateOne({ _id: id }, { $set: set, $push: { log: { at, by, text } } })
     taken.set(key, id)
     const fresh = await models.invoices.findById(id).lean()
