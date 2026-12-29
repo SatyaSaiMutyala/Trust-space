@@ -180,6 +180,23 @@ export async function ltLookup(params) {
   return j.docs || []
 }
 
+/** The Supplier Ledger (read-only there: GET /api/truspace/supplier-ledger/): without names, [{ name, entries }] of
+ *  every ledger with entries in the dates; with names, [{ name, bills, other }] for those ledgers. */
+export async function ltSupplierLedger(from, to, names = []) {
+  const q = new URLSearchParams({ from, to }); names.forEach(n => q.append('name', n))
+  const url = env.ledgertrace.url.replace(/\/+$/, '') + '/api/truspace/supplier-ledger/?' + q
+  let res
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/json', 'X-Api-Key': env.ledgertrace.apiKey }, signal: AbortSignal.timeout(Math.max(env.ledgertrace.timeoutMs, 30000)) })
+  } catch (e) {
+    throw new Error(e.name === 'TimeoutError' ? 'Ledger Trace did not answer in time.' : 'Ledger Trace could not be reached.')
+  }
+  let j = {}; try { j = await res.json() } catch { /* not json */ }
+  if (res.status === 404 && !j.error) throw new Error('This Ledger Trace cannot share its Supplier Ledger yet — update Ledger Trace first.')
+  if (!res.ok || !j.ok) throw new Error(j.error || `Ledger Trace answered HTTP ${res.status}`)
+  return j.ledgers || []
+}
+
 /** Is this document still in Ledger Trace? { found } or { error } when it cannot be told. */
 export async function ledgerTraceHas(inv, ref) {
   if (!ledgerTraceOn()) return { error: 'Ledger Trace is not connected.' }

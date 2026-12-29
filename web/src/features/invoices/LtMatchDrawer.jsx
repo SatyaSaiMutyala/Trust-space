@@ -18,7 +18,7 @@ const chip = on => ({ font: 'inherit', fontSize: 13, px: 1.4, py: 0.6, borderRad
 const monthInput = { font: 'inherit', padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 7, background: 'var(--surface)' }
 const NW = { whiteSpace: 'nowrap', paddingRight: 16 }
 /** Ledger Trace's billing period as written there; a bare 2026-11 is shown as Nov 2026. */
-const ltMonth = m => (/^\d{4}-\d{2}$/.test(m.period || '') ? perLabel(m.period) : m.period || fmtD(m.invDate))
+const ltMonth = m => (m.months?.length ? m.months.map(perLabel).join(', ') : /^\d{4}-\d{2}$/.test(m.period || '') ? perLabel(m.period) : m.period || fmtD(m.invDate))
 
 /** Why a pair needs a look: the month or the amount Ledger Trace has differs from ours. */
 function why(r, m) {
@@ -30,7 +30,7 @@ function why(r, m) {
 
 function Rows({ rows, pick, setPick, used }) {
   const all = rows.length && rows.every(r => pick[r.id])
-  const toggleAll = () => setPick(p => { const n = { ...p }; rows.forEach(r => { if (all) delete n[r.id]; else if (r.match) n[r.id] = n[r.id] || r.match.ref }); return n })
+  const toggleAll = () => setPick(p => { const n = { ...p }; rows.forEach(r => { if (all) delete n[r.id]; else if (r.match) n[r.id] = n[r.id] || r.match.key }); return n })
   return (
     <table className="tbl" style={{ width: '100%' }}>
       <thead><tr>
@@ -38,12 +38,12 @@ function Rows({ rows, pick, setPick, used }) {
         <th style={{ textAlign: 'left' }}>Invoice here</th><th style={{ textAlign: 'right', paddingRight: 16 }}>Net</th><th style={{ textAlign: 'left' }}>Paid in Ledger Trace</th>
       </tr></thead>
       <tbody>{rows.map(r => {
-        const ref = pick[r.id] || r.match?.ref
-        const m = r.options.find(o => o.ref === ref) || r.match
+        const key = pick[r.id] || r.match?.key
+        const m = r.options.find(o => o.key === key) || r.match
         const clash = pick[r.id] && used[pick[r.id]] > 1
         return (
           <tr key={r.id}>
-            <td><input type="checkbox" checked={!!pick[r.id]} onChange={e => setPick(p => { const n = { ...p }; if (e.target.checked) n[r.id] = ref; else delete n[r.id]; return n })} aria-label={`Mark ${r.number} paid`} /></td>
+            <td><input type="checkbox" checked={!!pick[r.id]} onChange={e => setPick(p => { const n = { ...p }; if (e.target.checked) n[r.id] = key; else delete n[r.id]; return n })} aria-label={`Mark ${r.number} paid`} /></td>
             <td>
               <b>{r.property || r.propertyCode}</b> <span className="small muted">· {r.type} · {perLabel(r.period)}</span>
               <div className="small muted"><span className="mono">{r.number}</span> · {r.owner}{r.vendorCode ? ` (${r.vendorCode})` : ''}</div>
@@ -51,14 +51,15 @@ function Rows({ rows, pick, setPick, used }) {
             <td className="num" style={NW}>{inr(r.net)}</td>
             <td>
               {r.options.length > 1 ? (
-                <select value={ref} onChange={e => setPick(p => ({ ...p, [r.id]: e.target.value }))} style={{ ...monthInput, padding: '3px 6px', maxWidth: '100%' }} aria-label={`Ledger Trace document for ${r.number}`}>
-                  {r.options.map(o => <option key={o.ref} value={o.ref}>{o.ref} · {ltMonth(o)} · {inr(o.net)}</option>)}
+                <select value={key} onChange={e => setPick(p => ({ ...p, [r.id]: e.target.value }))} style={{ ...monthInput, padding: '3px 6px', maxWidth: '100%' }} aria-label={`Ledger Trace document for ${r.number}`}>
+                  {r.options.map(o => <option key={o.key} value={o.key}>{o.ref} · {ltMonth(o)} · {inr(o.paidAmount)}{o.hand ? ' · hand entry' : ''}</option>)}
                 </select>
               ) : <span className="mono">{m.ref}</span>}
-              {m.vendor ? <div className="small muted">{m.vendor}{m.vcode ? ` (${m.vcode})` : ''}</div> : null}
+              <div className="small muted">Supplier Ledger: {m.ledger}{m.hand ? ' · entered by hand' : ''}</div>
               <div className="small">Paid {fmtD(m.paidOn)} · {inr(m.paidAmount)}{m.utr ? <> · UTR <span className="mono">{m.utr}</span></> : null}{m.tds ? ` · TDS ${inr(m.tds)}` : ''}</div>
+              {m.category && !m.hand ? <div className="small muted">{m.category}{m.period ? ` · ${m.period}` : ''}</div> : m.hand && m.category ? <div className="small muted">{m.category}</div> : null}
               {why(r, m) ? <div className="small" style={{ color: 'var(--warn, #8a5a00)' }}>{why(r, m)}</div> : null}
-              {clash ? <div className="small" style={{ color: 'var(--bad)' }}>This document is ticked for another invoice too.</div> : null}
+              {clash ? <div className="small" style={{ color: 'var(--bad)' }}>This entry is ticked for another invoice too.</div> : null}
             </td>
           </tr>
         )
@@ -80,7 +81,7 @@ export default function LtMatchDrawer() {
     setBusy('find')
     try {
       const r = await callApi('ltMatch', { from, upto, types })
-      setData(r.data); setPick(Object.fromEntries(r.data.rows.filter(x => x.match?.sure).map(x => [x.id, x.match.ref])))
+      setData(r.data); setPick(Object.fromEntries(r.data.rows.filter(x => x.match?.sure).map(x => [x.id, x.match.key])))
       if (!quiet) toast(r.message, 'info')
     } catch (e) { toast(e.message, 'error') } finally { setBusy('') }
   }
@@ -93,8 +94,7 @@ export default function LtMatchDrawer() {
   const apply = async () => {
     setBusy('apply')
     try {
-      const vcode = (id, ref) => { const r = rows.find(x => x.id === id); return (r?.options.find(o => o.ref === ref) || r?.match)?.vcode || '' }
-      const r = await callApi('ltMatchApply', Object.entries(pick).map(([id, ref]) => ({ id, ref, vendor: vcode(id, ref) })))
+      const r = await callApi('ltMatchApply', Object.entries(pick).map(([id, key]) => ({ id, key })))
       toast(r.message, r.data.failed ? 'warning' : 'success')
       await refreshPortfolio({ force: true })
       await find(true)
@@ -113,7 +113,7 @@ export default function LtMatchDrawer() {
           <Btn primary={!data} disabled={!!err || !!busy} onClick={() => find()}>{busy === 'find' ? 'Looking in Ledger Trace…' : data ? 'Look again' : 'Find in Ledger Trace'}</Btn>
         </Box>
         {err ? <p className="small" style={{ color: 'var(--bad)', margin: '10px 0 0' }}>{err}</p> : null}
-        <p className="small muted" style={{ margin: '10px 0 0' }}>Each owner is found in Ledger Trace by name (and vendor code, when there is one), so several suppliers for one owner are all looked at. Each invoice is looked for from one month before to two months after its own month, as the two often file the same rent under different months, and matched on the amount first, then the month.</p>
+        <p className="small muted" style={{ margin: '10px 0 0' }}>Payments are read from Ledger Trace’s Supplier Ledger — bills, payments, and journals or sheet figures entered by hand. Each owner’s ledgers are found by name, so several ledgers for one owner are all looked at. Each invoice is looked for from one month before to two months after its own month, as the two often file the same rent under different months, and matched on the amount first, then the month.</p>
       </Panel>
 
       {data ? (
@@ -130,7 +130,7 @@ export default function LtMatchDrawer() {
             </Panel>
           ) : null}
           {sure.length ? <Panel title={<h3>Match</h3>} sub="Same amount, same month in Ledger Trace — ticked"><Rows rows={sure} pick={pick} setPick={setPick} used={used} /></Panel> : null}
-          {check.length ? <Panel title={<h3>Check these</h3>} sub="Ledger Trace has a paid document, but its month or amount differs — tick the ones that are right"><Rows rows={check} pick={pick} setPick={setPick} used={used} /></Panel> : null}
+          {check.length ? <Panel title={<h3>Check these</h3>} sub="Ledger Trace has a payment, but its month or amount differs, or it was entered by hand — tick the ones that are right"><Rows rows={check} pick={pick} setPick={setPick} used={used} /></Panel> : null}
           {none.length ? (
             <Panel title={<h3>Not found in Ledger Trace</h3>} sub="Left unpaid here">
               <table className="tbl" style={{ width: '100%' }}>

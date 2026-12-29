@@ -1825,59 +1825,65 @@ test('a repair bill set to "Adjust against next rent" is paid with the owner’s
   const w = await call('GET', `/ledgers?tab=Water&propertyId=${L.propertyId}&fy=all`); assert.equal(w.status, 200); assert.equal(w.body.data.tab, 'Water')
 })
 
-test('Match with Ledger Trace in bulk: unpaid rent finds its paid document even when the months disagree, and only ticked pairs are applied', async () => {
+test('Match with Ledger Trace in bulk: unpaid rent finds its payment in the Supplier Ledger by owner name, month and amount; only ticked pairs are applied', async () => {
   const http = await import('node:http')
   const { env } = await import('../src/config/env.js')
   const { models } = await import('../src/models/index.js')
-  let docs = []; const asked = []
-  const doc = (ref, m, net, extra = {}) => ({ m, ref, stage: 9, stageLabel: 'Paid', status: 'Paid', vendor: 'K Srinivasa Rao', category: 'RENT', period: m, invDate: m + '-01', base: net, gst: 0, total: net, tds: 1234, net, paidAmount: net, paidOn: m + '-09', utr: `UTR-${ref}`, mode: 'NEFT', payments: [{ date: m + '-09', amount: net, mode: 'NEFT', utr: `UTR-${ref}` }], linkedTo: '', ...extra })
+  let ledgers = []; const asked = []
+  const bill = (ref, m, net, extra = {}) => ({ ref, category: 'RENT', period: m, months: [m], invDate: m + '-01', supplierRef: '', total: net + 1000, tds: 1000, net, paidAmount: net, paidOn: m + '-09', utr: `UTR-${ref}`, payments: [{ date: m + '-09', amount: net, utr: `UTR-${ref}` }], linkedTo: '', ...extra })
   const lt = http.createServer((req, res) => {
-    const u = new URL(req.url, 'http://x'); asked.push(Object.fromEntries(u.searchParams))
+    const u = new URL(req.url, 'http://x'); asked.push({ path: u.pathname, from: u.searchParams.get('from'), to: u.searchParams.get('to'), names: u.searchParams.getAll('name') })
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    if (u.pathname === '/api/truspace/vendors/') return res.end(JSON.stringify({ ok: true, vendors: [{ code: 'VEN-0042', name: 'K Srinivasa Rao' }] }))
-    const ref = u.searchParams.get('ref'), m = u.searchParams.get('period')
-    const v = u.searchParams.get('vendor') // the documents are filed under VEN-0042 only
-    res.end(JSON.stringify({ ok: true, docs: v === 'VEN-0042' ? docs.filter(d => (ref ? d.ref === ref : d.m === m)) : [] }))
+    if (u.pathname !== '/api/truspace/supplier-ledger/') return res.end(JSON.stringify({ ok: true, docs: [], vendors: [] }))
+    const names = u.searchParams.getAll('name').map(n => n.toLowerCase())
+    if (!names.length) return res.end(JSON.stringify({ ok: true, ledgers: ledgers.map(L => ({ name: L.name, entries: 3 })) }))
+    res.end(JSON.stringify({ ok: true, ledgers: ledgers.filter(L => names.includes(L.name.toLowerCase())) }))
   })
   await new Promise(r => lt.listen(0, r))
   const saved = { ...env.ledgertrace }
   Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'lt-intake-key', from: '2099-01' })
   try {
-    const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
-    await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } }) // no vendor code: found by name (K Srinivasa Rao)
-    const gen = await call('POST', '/invoices/generate', { periods: ['2025-08', '2025-09', '2025-10'], ownerIds: [sr.id] })
+    const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0] // Srinivasa Rao Kondapalli, no vendor code needed
+    await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } })
+    const gen = await call('POST', '/invoices/generate', { periods: ['2025-08', '2025-09', '2025-10', '2025-11'], ownerIds: [sr.id] })
     const rent = p => gen.body.data.created.find(c => c.type === 'Rent' && c.period === p)
-    const [aug, sep, oct] = ['2025-08', '2025-09', '2025-10'].map(rent); assert.ok(aug && sep && oct, JSON.stringify(gen.body))
-    const A = (await call('GET', `/invoices/${aug.id}`)).body.data, S2 = (await call('GET', `/invoices/${sep.id}`)).body.data
-    // August's rent was filed in Ledger Trace as September; September's as September; October is not there; a
-    // September water bill and an unpaid document are never taken
-    docs = [doc('COS-25-801', '2025-09', A.net), doc('COS-25-901', '2025-09', S2.net), doc('GFP-25-902', '2025-09', 1892, { category: 'PAYMENT TOWARDS WATER BILL' }), doc('INS-25-903', '2025-10', 77, { status: 'Submitted', stageLabel: 'Registered', paidAmount: 0, paidOn: '', utr: '', payments: [] })]
-    const pre = await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-10', types: ['Rent'] })
+    const [aug, sep, oct, nov] = ['2025-08', '2025-09', '2025-10', '2025-11'].map(rent); assert.ok(aug && sep && oct && nov, JSON.stringify(gen.body))
+    const net = async x => (await call('GET', `/invoices/${x.id}`)).body.data.net
+    const [A, S2, N] = [await net(aug), await net(sep), await net(nov)]
+    // his ledgers there: one under "K Srinivasa Rao" (August's rent filed as September; September's), one under an
+    // old spelling with November paid by a journal; a water bill and someone else's ledger are never taken
+    ledgers = [
+      { name: 'K Srinivasa Rao', bills: [bill('COS-25-801', '2025-09', A), bill('COS-25-901', '2025-09', S2), bill('GFP-25-902', '2025-09', 1892, { category: 'PAYMENT TOWARDS WATER BILL' })], other: [] },
+      { name: 'SRINIVASA RAO KONDAPALLI (OLD)', bills: [], other: [{ date: '2025-11-20', type: 'Journal', ref: 'JV-7', narr: 'Rent Nov 2025 paid by hand', dr: N, cr: 0, months: ['2025-11'] }] },
+      { name: 'P Srinivasa Rao', bills: [bill('COS-25-999', '2025-10', 12345)], other: [] },
+    ]
+    const pre = await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-11', types: ['Rent'] })
     assert.equal(pre.status, 200, JSON.stringify(pre.body))
-    const row = id => pre.body.data.rows.find(r => r.id === id)
-    const ra = row(aug.id), rs = row(sep.id), ro = row(oct.id)
-    assert.ok(ra.match && rs.match, JSON.stringify(pre.body.data.rows))
-    assert.notEqual(ra.match.ref, rs.match.ref) // one document per invoice
-    assert.ok([ra.match.ref, rs.match.ref].every(r => ['COS-25-801', 'COS-25-901'].includes(r)))
-    assert.equal(rs.match.gap, 0); assert.equal(rs.match.sure, true)
-    assert.equal(ra.match.gap, 1); assert.equal(ra.match.sure, false) // month differs: to check, not ticked
+    const row = x => pre.body.data.rows.find(r => r.id === x.id)
+    const ra = row(aug), rs = row(sep), ro = row(oct), rn = row(nov)
+    assert.deepEqual(rs.ledgers.sort(), ['K Srinivasa Rao', 'SRINIVASA RAO KONDAPALLI (OLD)'])          // P Srinivasa Rao is someone else
+    assert.ok(ra.match && rs.match && rn.match, JSON.stringify(pre.body.data.rows))
+    assert.notEqual(ra.match.key, rs.match.key)                                                         // one entry per invoice
+    assert.equal(rs.match.sure, true); assert.equal(rs.match.gap, 0)
+    assert.equal(ra.match.sure, false); assert.equal(ra.match.gap, 1)                                   // filed a month later: check
+    assert.equal(rn.match.hand, true); assert.equal(rn.match.sure, false); assert.equal(rn.match.ledger, 'SRINIVASA RAO KONDAPALLI (OLD)') // a journal: check
     assert.equal(ro.match, null); assert.ok(ro.note)
-    assert.ok(asked.some(a => a.period === '2025-07') && asked.some(a => a.period === '2025-12')) // a month before, two after
-    // nothing changed by looking
-    assert.notEqual((await call('GET', `/invoices/${sep.id}`)).body.data.status, 'Paid')
-    // the same document twice: refused
-    assert.equal((await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: aug.id, ref: 'COS-25-901' }, { id: sep.id, ref: 'COS-25-901' }] })).status, 400)
-    // apply only September
-    const ap = await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: sep.id, ref: rs.match.ref, vendor: rs.match.vcode }] })
-    assert.equal(ap.status, 200, JSON.stringify(ap.body)); assert.equal(ap.body.data.done, 1)
+    assert.ok(asked.some(a => a.names.length) && asked.every(a => a.from <= '2025-07-01'))
+    assert.notEqual((await call('GET', `/invoices/${sep.id}`)).body.data.status, 'Paid')              // looking changes nothing
+    assert.equal((await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: aug.id, key: rs.match.key }, { id: sep.id, key: rs.match.key }] })).status, 400)
+    // apply September and November
+    const ap = await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: sep.id, key: rs.match.key }, { id: nov.id, key: rn.match.key }, { id: oct.id, key: 'COS-25-999' }] })
+    assert.equal(ap.status, 200, JSON.stringify(ap.body)); assert.equal(ap.body.data.done, 2); assert.equal(ap.body.data.failed, 1) // someone else's bill: refused
     const I = (await call('GET', `/invoices/${sep.id}`)).body.data
-    assert.equal(I.status, 'Paid'); assert.equal(I.utr, `UTR-${rs.match.ref}`); assert.equal(I.tdsDeducted, 1234); assert.equal(I.lt.ref, rs.match.ref); assert.equal(I.lt.vendor, 'VEN-0042'); assert.equal(rs.match.vcode, 'VEN-0042')
+    assert.deepEqual([I.status, I.utr, I.paidDate, I.tdsDeducted, I.lt.ref, I.lt.ledger], ['Paid', `UTR-${rs.match.ref}`, '2025-09-09', 1000, rs.match.key, 'K Srinivasa Rao'])
+    const Nv = (await call('GET', `/invoices/${nov.id}`)).body.data
+    assert.deepEqual([Nv.status, Nv.paidDate, Nv.utr, Nv.paidAmount], ['Paid', '2025-11-20', 'JV-7', N])
+    assert.ok(Nv.log.some(l => /Supplier Ledger/.test(l.text)))
     assert.notEqual((await call('GET', `/invoices/${aug.id}`)).body.data.status, 'Paid')
-    // looking again: September is gone (paid), August keeps the other document
-    const again = (await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-10', types: ['Rent'] })).body.data
-    assert.equal(again.rows.some(r => r.id === sep.id), false)
-    assert.equal(again.rows.find(r => r.id === aug.id).match.ref, ra.match.ref)
-    // owners may not
+    // again: September and November are gone, August keeps the other bill
+    const again = (await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-11', types: ['Rent'] })).body.data
+    assert.equal(again.rows.some(r => r.id === sep.id || r.id === nov.id), false)
+    assert.equal(again.rows.find(r => r.id === aug.id).match.key, ra.match.key)
     const ownerTok = (await tokenFor('sr.kondapalli@example.com')).accessToken
     assert.equal((await call('POST', '/ledgertrace/match', { upto: '2025-10' }, ownerTok)).status, 403)
     await models.invoices.deleteMany({ _id: { $in: gen.body.data.created.map(c => c.id) } })
