@@ -122,7 +122,7 @@ router.post('/match', requireAuth, requireRole('admin', 'staff'), async (req, re
 
 /** Bulk match: apply the ticked pairs [{ id, ref }] — each invoice takes its document's payment from Ledger Trace. */
 router.post('/match/apply', requireAuth, requireRole('admin', 'staff'), async (req, res) => {
-  const pairs = (Array.isArray(req.body?.pairs) ? req.body.pairs : []).map(p => ({ id: String(p?.id || ''), ref: String(p?.ref || '') })).filter(p => p.id && p.ref)
+  const pairs = (Array.isArray(req.body?.pairs) ? req.body.pairs : []).map(p => ({ id: String(p?.id || ''), ref: String(p?.ref || ''), vendor: /^(VEN|OWN)-\d{1,9}$/.test(String(p?.vendor || '')) ? String(p.vendor) : '' })).filter(p => p.id && p.ref)
   if (!pairs.length) throw badRequest('Tick at least one invoice to mark paid.')
   if (pairs.length > 500) throw badRequest('At most 500 at a time.')
   const r = await matchApply(pairs, req.user.name || req.user.email)

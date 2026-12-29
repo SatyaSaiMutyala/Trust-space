@@ -184,12 +184,14 @@ export async function ltLookup(params) {
 export async function ledgerTraceHas(inv, ref) {
   if (!ledgerTraceOn()) return { error: 'Ledger Trace is not connected.' }
   const O = await models.owners.findById(inv.ownerId).lean()
-  if (!O?.vendorCode) return { error: `${O?.name || 'This owner'} has no vendor code.` }
-  try { return { found: (await ltLookup({ vendor: O.vendorCode, period: inv.period, ref })).length > 0 } } catch (e) { return { error: e.message } }
+  const code = inv.lt?.vendor || O?.vendorCode // the supplier it was found under, when matched by name
+  if (!code) return { error: `${O?.name || 'This owner'} has no vendor code.` }
+  try { return { found: (await ltLookup({ vendor: code, period: inv.period, ref })).length > 0 } } catch (e) { return { error: e.message } }
 }
 
 /** Returns { ok: true, ref, status, message } | { ok: false, choose: [docs], message } | { ok: false, message }. */
-export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
+/** vendor: the Ledger Trace supplier to look under (from a bulk match by name); else the owner's own vendor code. */
+export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref, vendor } = {}) {
   if (!ledgerTraceOn()) return { ok: false, message: 'Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).' }
   const inv = await models.invoices.findById(id).lean()
   if (!inv) return { ok: false, message: 'Invoice not found.' }
@@ -197,10 +199,11 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   if (inv.aims?.srn) return { ok: false, message: `In AIMS as ${inv.aims.srn}: its status comes from there.` }
   if (!SYNC_TYPES.includes(inv.type)) return { ok: false, message: `Only rent and maintenance invoices are synced from Ledger Trace (this is ${inv.type}).` }
   const O = await models.owners.findById(inv.ownerId).lean()
-  if (!O?.vendorCode) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code.` }
+  const code = vendor || inv.lt?.vendor || O?.vendorCode
+  if (!code) return { ok: false, message: `${O?.name || 'This owner'} has no vendor code.` }
   const want = ref || inv.lt?.ref || ''
   let docs
-  try { docs = await ltLookup({ vendor: O.vendorCode, period: inv.period, ...(want ? { ref: want } : {}) }) } catch (e) { return { ok: false, message: e.message } }
+  try { docs = await ltLookup({ vendor: code, period: inv.period, ...(want ? { ref: want } : {}) }) } catch (e) { return { ok: false, message: e.message } }
   // never one document for two invoices here
   const used = new Set((await models.invoices.find({ _id: { $ne: inv._id }, 'lt.ref': { $in: docs.map(d => d.ref) } }, { 'lt.ref': 1 }).lean()).map(x => x.lt.ref))
   const unlinked = docs.filter(d => !used.has(d.ref) && (!d.linkedTo || d.linkedTo === inv._id))
@@ -208,7 +211,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   // water bills of the month are left out too (unless no document says rent / maintenance at all)
   const same = unlinked.filter(d => kindOf(d) === inv.type)
   const free = want ? unlinked : same.length ? same : unlinked.filter(d => !kindOf(d))
-  const label = `${inv.type === 'Rent' ? '' : inv.type.toLowerCase() + ' of '}${O.name} (${O.vendorCode}), ${perLabel(inv.period)}`
+  const label = `${inv.type === 'Rent' ? '' : inv.type.toLowerCase() + ' of '}${O?.name || ''} (${code}), ${perLabel(inv.period)}`
   if (!free.length) return { ok: false, message: unlinked.length ? `Nothing in Ledger Trace for ${label}.` : docs.length ? `The Ledger Trace document for ${label} is already linked to another invoice here.` : want ? `${want} was not found in Ledger Trace for ${label}.` : `Nothing in Ledger Trace for ${label}.` }
   // the paid document wins (Ledger Trace often holds the AIMS rent invoice, unpaid, beside the payment voucher that
   // was paid); among several paid ones, the one whose net is ours; only unpaid ones → the same by amount
@@ -222,7 +225,7 @@ export async function syncFromLedgerTrace(id, by = 'TruSpace', { ref } = {}) {
   const at = new Date().toISOString()
   const keepPaid = inv.status === 'Paid' && d.status !== 'Paid' // never undo a payment recorded here
   const status = keepPaid ? 'Paid' : d.status
-  const set = { status, lt: { ref: d.ref, stage: d.stage, label: d.stageLabel, synced: true, syncedAt: at, by, doc: d }, updatedAt: at }
+  const set = { status, lt: { ref: d.ref, stage: d.stage, label: d.stageLabel, synced: true, syncedAt: at, by, doc: d, ...(code !== O?.vendorCode ? { vendor: code } : {}) }, updatedAt: at }
   if (d.status === 'Paid') {
     const last = d.payments.at(-1) || {}
     set.paidDate = d.paidOn || last.date || ''

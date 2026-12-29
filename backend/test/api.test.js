@@ -1836,14 +1836,15 @@ test('Match with Ledger Trace in bulk: unpaid rent finds its paid document even 
     res.writeHead(200, { 'Content-Type': 'application/json' })
     if (u.pathname === '/api/truspace/vendors/') return res.end(JSON.stringify({ ok: true, vendors: [{ code: 'VEN-0042', name: 'K Srinivasa Rao' }] }))
     const ref = u.searchParams.get('ref'), m = u.searchParams.get('period')
-    res.end(JSON.stringify({ ok: true, docs: docs.filter(d => (ref ? d.ref === ref : d.m === m)) }))
+    const v = u.searchParams.get('vendor') // the documents are filed under VEN-0042 only
+    res.end(JSON.stringify({ ok: true, docs: v === 'VEN-0042' ? docs.filter(d => (ref ? d.ref === ref : d.m === m)) : [] }))
   })
   await new Promise(r => lt.listen(0, r))
   const saved = { ...env.ledgertrace }
   Object.assign(env.ledgertrace, { url: `http://127.0.0.1:${lt.address().port}`, apiKey: 'lt-intake-key', from: '2099-01' })
   try {
     const sr = (await call('GET', '/owners?search=Kondapalli')).body.data[0]
-    assert.equal((await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: 'VEN-0042' } })).status, 200)
+    await call('PUT', '/ledgertrace/vendors', { map: { [sr.id]: '' } }) // no vendor code: found by name (K Srinivasa Rao)
     const gen = await call('POST', '/invoices/generate', { periods: ['2025-08', '2025-09', '2025-10'], ownerIds: [sr.id] })
     const rent = p => gen.body.data.created.find(c => c.type === 'Rent' && c.period === p)
     const [aug, sep, oct] = ['2025-08', '2025-09', '2025-10'].map(rent); assert.ok(aug && sep && oct, JSON.stringify(gen.body))
@@ -1867,10 +1868,10 @@ test('Match with Ledger Trace in bulk: unpaid rent finds its paid document even 
     // the same document twice: refused
     assert.equal((await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: aug.id, ref: 'COS-25-901' }, { id: sep.id, ref: 'COS-25-901' }] })).status, 400)
     // apply only September
-    const ap = await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: sep.id, ref: rs.match.ref }] })
+    const ap = await call('POST', '/ledgertrace/match/apply', { pairs: [{ id: sep.id, ref: rs.match.ref, vendor: rs.match.vcode }] })
     assert.equal(ap.status, 200, JSON.stringify(ap.body)); assert.equal(ap.body.data.done, 1)
     const I = (await call('GET', `/invoices/${sep.id}`)).body.data
-    assert.equal(I.status, 'Paid'); assert.equal(I.utr, `UTR-${rs.match.ref}`); assert.equal(I.tdsDeducted, 1234); assert.equal(I.lt.ref, rs.match.ref)
+    assert.equal(I.status, 'Paid'); assert.equal(I.utr, `UTR-${rs.match.ref}`); assert.equal(I.tdsDeducted, 1234); assert.equal(I.lt.ref, rs.match.ref); assert.equal(I.lt.vendor, 'VEN-0042'); assert.equal(rs.match.vcode, 'VEN-0042')
     assert.notEqual((await call('GET', `/invoices/${aug.id}`)).body.data.status, 'Paid')
     // looking again: September is gone (paid), August keeps the other document
     const again = (await call('POST', '/ledgertrace/match', { from: '2025-08', upto: '2025-10', types: ['Rent'] })).body.data

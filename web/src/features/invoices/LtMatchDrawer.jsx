@@ -55,6 +55,7 @@ function Rows({ rows, pick, setPick, used }) {
                   {r.options.map(o => <option key={o.ref} value={o.ref}>{o.ref} · {ltMonth(o)} · {inr(o.net)}</option>)}
                 </select>
               ) : <span className="mono">{m.ref}</span>}
+              {m.vendor ? <div className="small muted">{m.vendor}{m.vcode ? ` (${m.vcode})` : ''}</div> : null}
               <div className="small">Paid {fmtD(m.paidOn)} · {inr(m.paidAmount)}{m.utr ? <> · UTR <span className="mono">{m.utr}</span></> : null}{m.tds ? ` · TDS ${inr(m.tds)}` : ''}</div>
               {why(r, m) ? <div className="small" style={{ color: 'var(--warn, #8a5a00)' }}>{why(r, m)}</div> : null}
               {clash ? <div className="small" style={{ color: 'var(--bad)' }}>This document is ticked for another invoice too.</div> : null}
@@ -92,7 +93,8 @@ export default function LtMatchDrawer() {
   const apply = async () => {
     setBusy('apply')
     try {
-      const r = await callApi('ltMatchApply', Object.entries(pick).map(([id, ref]) => ({ id, ref })))
+      const vcode = (id, ref) => { const r = rows.find(x => x.id === id); return (r?.options.find(o => o.ref === ref) || r?.match)?.vcode || '' }
+      const r = await callApi('ltMatchApply', Object.entries(pick).map(([id, ref]) => ({ id, ref, vendor: vcode(id, ref) })))
       toast(r.message, r.data.failed ? 'warning' : 'success')
       await refreshPortfolio({ force: true })
       await find(true)
@@ -111,7 +113,7 @@ export default function LtMatchDrawer() {
           <Btn primary={!data} disabled={!!err || !!busy} onClick={() => find()}>{busy === 'find' ? 'Looking in Ledger Trace…' : data ? 'Look again' : 'Find in Ledger Trace'}</Btn>
         </Box>
         {err ? <p className="small" style={{ color: 'var(--bad)', margin: '10px 0 0' }}>{err}</p> : null}
-        <p className="small muted" style={{ margin: '10px 0 0' }}>Each invoice is looked for in Ledger Trace from one month before to two months after its own month, as the two often file the same rent under different months. It is matched on the amount first, then the month.</p>
+        <p className="small muted" style={{ margin: '10px 0 0' }}>Each owner is found in Ledger Trace by name (and vendor code, when there is one), so several suppliers for one owner are all looked at. Each invoice is looked for from one month before to two months after its own month, as the two often file the same rent under different months, and matched on the amount first, then the month.</p>
       </Panel>
 
       {data ? (

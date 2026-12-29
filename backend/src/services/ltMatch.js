@@ -13,13 +13,42 @@
  */
 import { models } from '../models/index.js'
 import { ApiError, badRequest } from '../utils/ApiError.js'
-import { ledgerTraceOn, ltLookup, kindOf, SYNC_TYPES, syncFromLedgerTrace } from './ledgertrace.js'
+import { ledgerTraceOn, ltLookup, kindOf, SYNC_TYPES, syncFromLedgerTrace, ledgerTraceVendors } from './ledgertrace.js'
 
 const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) <= 1
 const perAdd = (p, n) => { const d = new Date(Date.UTC(+p.slice(0, 4), +p.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7) }
 const perGap = (a, b) => (+b.slice(0, 4) - +a.slice(0, 4)) * 12 + (+b.slice(5, 7) - +a.slice(5, 7))
 const WINDOW = [-1, 0, 1, 2]
 const DOWN = /could not be reached|did not answer|update Ledger Trace/
+
+/* ---- finding an owner's suppliers in Ledger Trace by name ----
+   Vendor codes are often missing or point at one of several suppliers the owner has there, so the owner's name is
+   compared with every supplier's: titles (Mr, Smt, Sri, Dr, M/s) and company words (Pvt, Ltd, LLP) are dropped, an
+   initial counts against a word starting with it, and at least one full word must agree. */
+const NOISE = new Set(['mr', 'mrs', 'ms', 'miss', 'smt', 'sri', 'shri', 'sree', 'dr', 'm/s', 'ms/', 'pvt', 'private', 'ltd', 'limited', 'llp', 'co', 'company', 'and', 'the', 'garu'])
+const words = s => String(s || '').toLowerCase().replace(/m\/s/g, ' ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w && !NOISE.has(w))
+/** 0..1: how far two names are the same person. */
+export function nameScore(a, b) {
+  const A = words(a), B = words(b)
+  if (!A.length || !B.length) return 0
+  const [S, L] = A.length <= B.length ? [A, B] : [B, A]
+  const left = [...L]; let got = 0, full = 0
+  S.forEach(w => {
+    let k = left.indexOf(w)
+    if (k >= 0 && w.length > 1) { got += 1; full += 1; left.splice(k, 1); return }
+    k = left.findIndex(x => (w.length === 1 && x[0] === w) || (x.length === 1 && w[0] === x))
+    if (k >= 0) { got += 0.6; left.splice(k, 1) }
+  })
+  return full ? got / S.length : 0
+}
+/** Ledger Trace supplier codes to look under for an owner: their own code and every supplier whose name fits. */
+function suppliersOf(owner, vendors) {
+  const out = new Map()
+  if (owner.vendorCode) out.set(owner.vendorCode, { code: owner.vendorCode, name: owner.vendorName || '', how: 'code' })
+  vendors.map(v => ({ v, s: nameScore(owner.name, v.name) })).filter(x => x.s >= 0.75).sort((a, b) => b.s - a.s).slice(0, 4)
+    .forEach(({ v }) => { const code = v.ltCode || v.code; if (![...out.values()].some(x => x.code === code || x.code === v.code)) out.set(code, { code, name: v.name, how: 'name' }) })
+  return [...out.values()]
+}
 
 /** Run fn over items, a few at a time. */
 async function pool(items, n, fn) {
@@ -29,7 +58,7 @@ async function pool(items, n, fn) {
 }
 
 /** What the page shows of a Ledger Trace document. */
-const docView = d => ({ ref: d.ref, status: d.status, stage: d.stageLabel, category: d.category || '', period: d.period || '', invDate: d.invDate || '', net: d.net, total: d.total, tds: d.tds, paidAmount: d.paidAmount, paidOn: d.paidOn || d.payments?.at(-1)?.date || '', utr: d.utr || d.payments?.at(-1)?.utr || '' })
+const docView = d => ({ vendor: d.vendor || '', vcode: d._code || '', ref: d.ref, status: d.status, stage: d.stageLabel, category: d.category || '', period: d.period || '', invDate: d.invDate || '', net: d.net, total: d.total, tds: d.tds, paidAmount: d.paidAmount, paidOn: d.paidOn || d.payments?.at(-1)?.date || '', utr: d.utr || d.payments?.at(-1)?.utr || '' })
 
 /** How well a paid document fits an invoice: { score, amount: 'net'|'total'|'base'|'', gap }. */
 function fit(inv, d, months) {
@@ -50,14 +79,17 @@ export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
   const viaAims = all.filter(i => i.aims?.srn).length
   const invs = all.filter(i => !i.aims?.srn)
   const [owners, props] = await Promise.all([
-    models.owners.find({ _id: { $in: [...new Set(invs.map(i => i.ownerId))] } }, { name: 1, vendorCode: 1 }).lean(),
+    models.owners.find({ _id: { $in: [...new Set(invs.map(i => i.ownerId))] } }, { name: 1, vendorCode: 1, vendorName: 1 }).lean(),
     models.properties.find({ _id: { $in: [...new Set(invs.map(i => i.propertyId))] } }, { name: 1, code: 1 }).lean(),
   ])
   const O = Object.fromEntries(owners.map(o => [o._id, o])), P = Object.fromEntries(props.map(p => [p._id, p]))
 
-  // every (vendor, month) to ask Ledger Trace about, once
+  // each owner's suppliers in Ledger Trace (own code + by name), then every (supplier, month) to ask about, once
+  let vendors = []
+  try { vendors = await ledgerTraceVendors() } catch (e) { if (DOWN.test(e.message)) throw new ApiError(502, e.message) }
+  const SUP = Object.fromEntries(owners.map(o => [o._id, suppliersOf(o, vendors)]))
   const asks = new Map()
-  invs.forEach(i => { const v = O[i.ownerId]?.vendorCode; if (v) WINDOW.forEach(n => { const m = perAdd(i.period, n); asks.set(`${v}|${m}`, { v, m }) }) })
+  invs.forEach(i => (SUP[i.ownerId] || []).forEach(({ code: v }) => WINDOW.forEach(n => { const m = perAdd(i.period, n); asks.set(`${v}|${m}`, { v, m }) })))
   const got = new Map(); let down = ''
   await pool([...asks.values()], 4, async ({ v, m }) => {
     if (down) return
@@ -71,24 +103,26 @@ export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
   const rows = invs.map(i => {
     const o = O[i.ownerId] || {}, p = P[i.propertyId] || {}
     const base = { id: i._id, number: i.number, type: i.type, period: i.period, status: i.status, net: i.net, total: i.total, tds: i.tds || 0, owner: o.name || '', vendorCode: o.vendorCode || '', property: p.name || '', propertyCode: p.code || '' }
-    if (!o.vendorCode) return { ...base, cands: [], note: 'The owner has no Ledger Trace vendor code.' }
+    const sups = SUP[i.ownerId] || []
+    if (!sups.length) return { ...base, cands: [], note: `No supplier in Ledger Trace with the name “${o.name || ''}”${o.vendorCode ? ` or the code ${o.vendorCode}` : ''}.` }
     const seen = new Map(); let err = ''
-    WINDOW.forEach(n => {
-      const m = perAdd(i.period, n); const r = got.get(`${o.vendorCode}|${m}`)
-      if (!r) return; if (r.error) { err = r.error; return }
-      r.forEach(d => { const s = seen.get(d.ref) || { d, months: [] }; s.months.push(m); seen.set(d.ref, s) })
-    })
+    sups.forEach(({ code }) => WINDOW.forEach(n => {
+      const m = perAdd(i.period, n); const r = got.get(`${code}|${m}`)
+      if (!r) return; if (r.error) { if (!err) err = r.error; return }
+      r.forEach(d => { const s = seen.get(d.ref) || { d: { ...d, _code: code }, months: [] }; if (!s.months.includes(m)) s.months.push(m); seen.set(d.ref, s) })
+    }))
     const fits = [...seen.values()]
       .filter(({ d }) => (!d.linkedTo || d.linkedTo === i._id) && (!linked.has(d.ref) || linked.get(d.ref) === i._id))
       .filter(({ d }) => kindOf(d) === i.type || !kindOf(d))
     const paid = fits.filter(({ d }) => d.status === 'Paid').map(({ d, months }) => ({ d, ...fit(i, d, months) })).filter(c => c.amount || c.gap === 0)
     const waiting = fits.filter(({ d }) => d.status !== 'Paid').map(({ d }) => d)
-    const note = err && !paid.length ? err
+    const errAll = sups.every(({ code }) => WINDOW.every(n => got.get(`${code}|${perAdd(i.period, n)}`)?.error))
+    const note = errAll && !paid.length ? err
       : paid.length ? ''
       : waiting.length ? `In Ledger Trace as ${waiting.map(d => `${d.ref} (${d.stageLabel || d.status})`).slice(0, 2).join(', ')} — not paid there yet.`
       : seen.size ? 'Ledger Trace has documents for this owner around this month, but none for this amount.'
-      : 'Nothing in Ledger Trace for this owner around this month.'
-    return { ...base, cands: paid, note }
+      : `Nothing paid in Ledger Trace for ${sups.map(x => x.name || x.code).join(' / ')} around this month.`
+    return { ...base, suppliers: sups.map(x => `${x.name || ''} (${x.code})`.trim()), cands: paid, note }
   })
 
   // pair: best score first, each document and each invoice once
@@ -108,14 +142,14 @@ export async function matchPreview({ from, upto, types = SYNC_TYPES }) {
   return { from: from || null, upto, types, rows: out, counts }
 }
 
-/** Apply chosen pairs [{ id, ref }]: each invoice takes its document's payment. Stops if Ledger Trace goes down. */
+/** Apply chosen pairs [{ id, ref, vendor }] (vendor: the supplier the document was found under): each invoice takes its document's payment. Stops if Ledger Trace goes down. */
 export async function matchApply(pairs, by) {
   if (!ledgerTraceOn()) throw badRequest('Ledger Trace is not connected (set LEDGERTRACE_URL and LEDGERTRACE_API_KEY).')
   const refs = pairs.map(p => p.ref)
   if (new Set(refs).size !== refs.length) throw badRequest('One Ledger Trace document was chosen for two invoices.')
   const rows = []
-  for (const { id, ref } of pairs) {
-    const r = await syncFromLedgerTrace(id, by, { ref })
+  for (const { id, ref, vendor } of pairs) {
+    const r = await syncFromLedgerTrace(id, by, { ref, vendor: vendor || undefined })
     rows.push({ id, ref, ok: r.ok, status: r.status, message: r.message })
     if (!r.ok && DOWN.test(r.message || '')) break
   }
