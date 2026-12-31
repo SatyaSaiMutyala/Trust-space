@@ -92,7 +92,7 @@
     var base = String(cfg.base || '').replace(/\/$/, ''), app = cfg.app || 'this application';
     var dead = false, M = null, masterError = '', ROWS = [], TOTAL = 0, listState = 'load', listError = '';
     var filter = '', query = '', searchTimer = null, listSeq = 0;
-    var F = null, FILES = [], POS = [], posState = '', posSeq = 0, busy = false, opener = null;
+    var F = null, FILES = [], PROOFS = [], POS = [], posState = '', posSeq = 0, busy = false, opener = null;
 
     el.innerHTML = '<div class="rinv"><div class="ri-view"></div><div class="ri-layer"></div>'
       + '<div class="ri-toasts" role="status" aria-live="polite"></div></div>';
@@ -246,7 +246,7 @@
           return '<tr style="--d:' + Math.min(i, 14) * 28 + 'ms" data-row="' + esc(r.no) + '">'
             + '<td data-l="Invoice"><span class="ri-inv"><strong>' + esc(r.invNo || '\u2014') + '</strong>' + (clip ? '<button type="button" class="ri-clip" data-file="' + esc(clip.key) + '" data-name="' + esc(clip.name)
               + '" title="Open ' + esc(clip.name) + '" aria-label="Open ' + esc(clip.name) + '">' + icon('clip') + (r.docs.length > 1 ? r.docs.length : '') + '</button>' : '')
-              + '</span><small>' + fmtD(r.invDate) + '</small></td>'
+              + '</span><small>' + fmtD(r.invDate) + '</small>' + (r.selfPaid ? '<span class="ri-self" title="Paid from their own money">' + icon('wallet') + 'Paid by ' + esc(r.paidBy) + '</span>' : '') + '</td>'
             + '<td data-l="Provider"><strong>' + esc(r.provider) + '</strong><small>' + esc([r.head, r.itemName].filter(Boolean).join(' \u00b7 ')) + '</small></td>'
             + '<td data-l="Purchase order">' + (r.po ? '<span class="ri-mono">' + r.po.split(', ').map(esc).join('<br>') + '</span>' : '<span class="ri-dim">\u2014</span>') + '</td>'
             + '<td data-l="Amount" class="n"><strong>' + inr(r.net) + '</strong><small>' + (r.tax ? 'incl. ' + inr(r.tax) + ' GST' : 'no GST') + '</small></td>'
@@ -271,7 +271,7 @@
         ['Approved by procurement', r.step >= 3 ? 'Booked in AIMS' : 'One approval in AIMS'],
         ['In LedgerTrace', lt.invoice ? lt.invoice + (lt.stage_name || lt.payment_status ? ' \u00b7 ' + (lt.stage_name || lt.payment_status) : '') : 'Sent by procurement after approval'],
         ['Paid', lt.paid ? [fmtD(lt.paid_date), lt.utr || lt.txn_id ? 'UTR ' + (lt.utr || lt.txn_id) : ''].filter(Boolean).join(' \u00b7 ') : 'Paid from LedgerTrace']];
-      var rows = [['Invoice date', fmtD(r.invDate)], ['Payment due', fmtD(r.dueDate)], ['Billing period', r.period], ['Purchase order', (r.pos || []).length > 1 ? r.pos.map(function (p) { return p.no + ' (' + inr(p.amount) + ')'; }).join(', ') : r.po],
+      var rows = [['Already paid by', r.selfPaid ? r.paidBy + ' (own money, to be paid back)' : ''], ['Invoice date', fmtD(r.invDate)], ['Payment due', fmtD(r.dueDate)], ['Billing period', r.period], ['Purchase order', (r.pos || []).length > 1 ? r.pos.map(function (p) { return p.no + ' (' + inr(p.amount) + ')'; }).join(', ') : r.po],
         ['Expense head', r.head], ['Item', r.itemName], ['Service in AIMS', (r.lines || []).length > 1 ? r.lines.map(function (l) { return l.name + ' ' + l.svc + ' (' + inr(l.net) + ')'; }).join(', ') : r.service], ['Department', r.dept],
         ['For', r.scope === 'Branch' ? r.branch : 'Company-wide'], ['Delivery / service location', r.deliveryLoc], ['GSTIN', r.gstin],
         ['GL account', r.glCode], ['SAC code', r.sac], ['Note', r.note]].filter(function (x) { return x[1] && x[1] !== '\u2014'; });
@@ -284,7 +284,7 @@
           return '<li class="' + st + '" style="--d:' + i * 70 + 'ms"><span>' + icon(st === 'off' ? s.i : 'check') + '</span><div><b>' + esc(at[i][0]) + '</b><small>' + esc(at[i][1]) + '</small></div></li>';
         }).join('') + (bad ? '<li class="fail"><span>' + icon('x') + '</span><div><b>Rejected</b><small>' + esc(r.reason || (lt.rejected && lt.rejected.reason) || 'No reason given') + '</small></div></li>' : '') + '</ol>'
         + '<h4>Files</h4><div class="ri-docs">' + ((r.docs || []).map(function (d) {
-          return '<button type="button" data-file="' + esc(d.key) + '" data-name="' + esc(d.name) + '">' + icon('clip') + '<span>' + esc(d.name) + '</span><small>' + esc(d.size) + '</small></button>'; }).join('') || '<p class="ri-dim">No files</p>') + '</div>'
+          return '<button type="button" data-file="' + esc(d.key) + '" data-name="' + esc(d.name) + '">' + icon('clip') + '<span>' + esc(d.name) + '</span><small>' + (d.label === 'Payment proof' ? 'Payment proof \u00b7 ' : '') + esc(d.size) + '</small></button>'; }).join('') || '<p class="ri-dim">No files</p>') + '</div>'
         + '<h4>Details</h4><dl>' + rows.map(function (x) { return '<div><dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd></div>'; }).join('') + '</dl></div>'
         + (cfg.canDelete ? '<footer><button type="button" class="ri-btn danger" data-del="' + esc(r.no) + '">' + icon('trash') + '<span>Delete invoice</span></button></footer>' : '') + '</aside>', 'side');
     }
@@ -350,7 +350,7 @@
 
     /* ============================================================== form */
     function blankForm() {
-      return { id: newId(), mode: '', svc: null, svcs: [], fresh: false, line: {}, provider: '', pos: [], share: {}, touched: {}, v: {
+      return { id: newId(), mode: '', svc: null, svcs: [], fresh: false, self: false, line: {}, provider: '', pos: [], share: {}, touched: {}, v: {
         invNo: '', invDate: '', dueDate: '', note: '', periodFrom: today(), periodTo: '', qty: '1', amount: '', tax: '',
         type: 'Bill', head: '', itemName: '', dept: '', scope: 'Branch', branch: '', deliveryLoc: '', payMode: 'Arrears', payDays: '0',
         cycle: 'Monthly', cycleN: '1', stdQty: '1', stdRate: '', stdTaxPct: '0', escPct: '', escNext: '', escEvery: '12',
@@ -372,7 +372,7 @@
     }
     /* the parts of the form: [key, label, icon, the fields it holds] */
     var PARTS = [['who', 'Provider', 'building', ['provider', 'svc']], ['po', 'Purchase order', 'cart', ['po']],
-      ['inv', 'Invoice', 'invoice', ['head', 'branch', 'invNo', 'invDate', 'stdRate', 'amount', 'lines', 'periodFrom']], ['file', 'Invoice file', 'clip', ['files']]];
+      ['inv', 'Invoice', 'invoice', ['head', 'branch', 'invNo', 'invDate', 'stdRate', 'amount', 'lines', 'periodFrom']], ['file', 'Invoice file', 'clip', ['files', 'proofs']]];
     function drawSteps(list) {
       var box3 = q('.steps'); if (!box3) return;
       var ok = list.filter(function (x) { return x[2]; }).length, pct = Math.round(ok / list.length * 100), now = true;
@@ -385,7 +385,7 @@
         b.disabled = !view.querySelector('[data-sec="' + p[0] + '"]'); b.setAttribute('aria-label', p[1] + (done ? ', complete' : ', to fill in'));
       });
       list.length && [].forEach.call(view.querySelectorAll('[data-sec]'), function (s) {
-        var k = s.getAttribute('data-sec'), keys = k === 'what' ? ['head', 'branch'].concat(F.mode === 'many' ? ['stdRate'] : []) : (PARTS.filter(function (p) { return p[0] === k; })[0] || [0, 0, 0, []])[3].filter(function (n) { return n !== 'head' && n !== 'branch' && !(n === 'stdRate' && F.mode === 'many'); });
+        var k = s.getAttribute('data-sec'), keys = k === 'pay' ? ['proofs'] : k === 'what' ? ['head', 'branch'].concat(F.mode === 'many' ? ['stdRate'] : []) : (PARTS.filter(function (p) { return p[0] === k; })[0] || [0, 0, 0, []])[3].filter(function (n) { return n !== 'head' && n !== 'branch' && n !== 'proofs' && !(n === 'stdRate' && F.mode === 'many'); });
         var mine = list.filter(function (x) { return keys.indexOf(x[0]) >= 0; });
         s.classList.toggle('done', mine.length > 0 && mine.every(function (x) { return x[2]; }));
       });
@@ -395,7 +395,7 @@
       return '<section class="ri-card ri-sec ' + (cls || '') + '"' + (key ? ' data-sec="' + key + '"' : '') + '><header><span class="ri-badge">' + icon(i) + '</span><div><h2>' + title + '</h2>' + (sub ? '<p>' + sub + '</p>' : '') + '</div><span class="ri-state">' + icon('check') + '</span></header><div class="ri-sec-b">' + body + '</div></section>';
     }
     function showForm() {
-      F = blankForm(); FILES = []; POS = []; posState = ''; busy = false;
+      F = blankForm(); FILES = []; PROOFS = []; POS = []; posState = ''; busy = false;
       view.innerHTML = '<header class="ri-head form"><button type="button" class="ri-icon" data-act="list" aria-label="Back to the list">' + icon('back') + '</button>'
         + '<div class="ri-head-t"><h1>New invoice</h1><p>Fields marked <em>*</em> are required.</p></div><div class="ri-pct"><b>0%</b><small>ready</small></div><div class="ri-tabs steps"></div><i class="ri-fill"></i></header><div class="ri-body"></div>';
       window.scrollTo && el.scrollIntoView({ block: 'start' });
@@ -518,6 +518,7 @@
     /* why the orders cannot take this invoice, or '' */
     function poProblem() {
       var s = shares(), net = money().net, sum = r2(s.reduce(function (t, x) { return t + x.amount; }, 0)), i, x;
+      if (F.self) for (i = 0; i < s.length; i++) if (s[i].p.mode === 'Advanced') return s[i].p.no + ' is an advance order, which the company pays. Turn off Already paid (Self) or choose another order.';
       if (!s.length || !net) return '';
       if (s.length > 1) for (i = 0; i < s.length; i++) if (s[i].p.mode === 'Advanced') return s[i].p.no + ' is an advance order. An invoice against an advance can have no other purchase order.';
       for (i = 0; i < s.length; i++) { x = s[i]; if (x.amount > x.p.balance + 0.5) return (s.length > 1 ? 'Its share is ' : 'This invoice is ') + inr(x.amount) + ' but only ' + inr(x.p.balance) + ' is left on ' + x.p.no + '. Lower the amount or choose ' + (s.length > 1 ? 'one more' : 'another') + ' order.'; }
@@ -665,17 +666,36 @@
         + field({ n: 'tdsRate', l: 'TDS %', mode: 'decimal' }) + field({ n: 'tdsSection', l: 'TDS section', o: O.tdsSections, b: 'None set' })
         + field({ n: 'escPct', l: 'Agreed increase %', mode: 'decimal' }) + field({ n: 'escNext', l: 'First increase on', t: 'date' }) + field({ n: 'escEvery', l: 'Repeats every', o: O.escEvery || [['12', '12 months']] })
         + '</div></div></details>';
+      /* offered only when this AIMS knows it: an older one would have the provider paid again */
+      if (M.selfPaid) h += section('wallet', 'Payment', 'Has the provider been paid already?', '<label class="ri-switch"><input type="checkbox" role="switch" data-self' + (F.self ? ' checked' : '') + '><i aria-hidden="true"></i>'
+        + '<span><b>Already paid (Self)</b><small>You paid the provider from your own money</small></span></label><div data-slot="self"></div>', '', 'pay');
       h += section('clip', 'Invoice file <em>*</em>', 'PDF, JPG or PNG. Up to ' + F.lim.files + ' files, ' + Math.floor(F.lim.bytes / 1048576) + ' MB each',
         '<div class="ri-field" data-field="files"><label class="ri-drop">' + icon('upload') + '<b>Drop the invoice here</b><span>or choose files</span>'
         + '<input type="file" multiple accept=".' + F.lim.types.join(',.') + '" aria-label="Invoice files"></label></div><ul class="ri-files"></ul>', '', 'file');
       q('[data-slot="rest"]').innerHTML = h;
-      var drop = q('.ri-drop'), over = 0;
+      dropZone(q('[data-field="files"] .ri-drop'), FILES);
+      drawFiles(); drawSelf(); sync();
+    }
+    /* paid by the person registering it: the proof, and what they are owed */
+    function drawSelf() {
+      var s = q('[data-slot="self"]'); if (!s) return;
+      if (!F.self) { s.innerHTML = ''; return; }
+      s.innerHTML = '<div class="ri-note">' + icon('info') + '<div data-slot="owed"></div></div>'
+        + '<div class="ri-field ri-proof" data-field="proofs"><span class="ri-lab">Paid invoice or payment proof <em aria-hidden="true">*</em></span><label class="ri-drop">' + icon('upload') + '<b>Drop the payment proof here</b><span>Receipt, UPI or bank screenshot, or the invoice marked paid</span>'
+        + '<input type="file" multiple accept=".' + F.lim.types.join(',.') + '" aria-label="Payment proof files"></label></div><ul class="ri-files proofs"></ul>';
+      dropZone(s.querySelector('.ri-drop'), PROOFS); drawFiles(); drawOwed();
+    }
+    function drawOwed() {
+      var o = q('[data-slot="owed"]'), m = money(); if (!o) return;
+      o.textContent = 'The provider will not be paid again. ' + (m.net ? 'After approval ' + inr(m.payable) + ' is owed to you' + (m.tds ? ' (the total less ' + inr(m.tds) + ' TDS)' : '') : 'After approval the amount is owed to you') + ', under Employee Expenses Reimbursement.';
+    }
+    function dropZone(drop, into) {
+      var over = 0;
       drop.addEventListener('dragenter', function (e) { e.preventDefault(); over++; drop.classList.add('over'); });
       drop.addEventListener('dragover', function (e) { e.preventDefault(); });
       drop.addEventListener('dragleave', function () { if (--over <= 0) { over = 0; drop.classList.remove('over'); } });
-      drop.addEventListener('drop', function (e) { e.preventDefault(); over = 0; drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
-      drop.querySelector('input').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
-      drawFiles(); sync();
+      drop.addEventListener('drop', function (e) { e.preventDefault(); over = 0; drop.classList.remove('over'); addFiles(e.dataTransfer.files, into); });
+      drop.querySelector('input').addEventListener('change', function () { addFiles(this.files, into); this.value = ''; });
     }
     /* what one field shows or allows because of another */
     function sync() {
@@ -711,7 +731,7 @@
       dl.innerHTML = [['Amount', inr(m.amount)], ['GST', inr(m.tax)], ['Invoice total', inr(m.net), 'tot'], ['TDS', m.tds ? '\u2212' + inr(m.tds) : inr(0)], ['Payable', inr(m.payable)], ['Due', F.mode ? fmtD(F.v.dueDate) : '\u2014']]
         .map(function (x) { return '<div class="' + (x[2] || '') + '"><dt>' + x[0] + '</dt><dd>' + x[1] + '</dd></div>'; }).join('');
       if (F.last !== m.net) { if (F.last != null) dl.querySelector('.tot dd').className = 'tick'; F.last = m.net; }
-      drawLines(); drawMeter(); drawNeed();
+      drawLines(); drawMeter(); drawOwed(); drawNeed();
     }
     function over() { return !!poProblem() || !!tdsProblem(); }
     /* [field, label, done]: what must be there before it can go */
@@ -720,6 +740,7 @@
       if (F.fresh) { n.push(['head', 'Expense head', v.head]); if (v.scope === 'Branch') n.push(['branch', 'Branch', v.branch]); }
       n.push(['invNo', 'Invoice number', v.invNo.trim()], ['invDate', 'Invoice date', v.invDate && v.invDate <= today()],
         F.mode === 'many' ? ['lines', 'Amounts', F.svcs.every(function (s) { return +F.line[s.no].amount > 0 && +(F.line[s.no].tax || 0) >= 0; })] : [F.fresh ? 'stdRate' : 'amount', 'Amount', money().amount > 0], ['periodFrom', 'Period', v.periodFrom], ['files', 'Invoice file', FILES.length]);
+      if (F.self) n.push(['proofs', 'Payment proof', PROOFS.length]);
       if (F.mode === 'many' && F.fresh) n.push(['stdRate', 'New service price', newMoney().amount > 0]);
       return n;
     }
@@ -734,23 +755,25 @@
     function bad(n, on) { var w = view.querySelector('[data-field="' + n + '"]'); if (w) { w.classList.toggle('bad', !!on); var i = w.querySelector('.ri-pick-b,input,select'); if (i) i.setAttribute('aria-invalid', on ? 'true' : 'false'); } }
 
     /* ------------------------------------------------------------- files */
-    function addFiles(list) {
+    function addFiles(list, into) {
       Array.prototype.forEach.call(list || [], function (x) {
         var ext = (x.name.split('.').pop() || '').toLowerCase();
         if (F.lim.types.indexOf(ext) < 0) return toast(x.name + ' is not a PDF, JPG or PNG', 'fail');
         if (x.size > F.lim.bytes) return toast(x.name + ' is over ' + Math.floor(F.lim.bytes / 1048576) + ' MB', 'fail');
         if (!x.size) return toast(x.name + ' is empty', 'fail');
-        if (FILES.length >= F.lim.files) return toast('At most ' + F.lim.files + ' files', 'fail');
-        if (FILES.some(function (y) { return y.name === x.name && y.size === x.size; })) return;
-        FILES.push(x);
+        if (FILES.length + (F.self ? PROOFS.length : 0) >= F.lim.files) return toast('At most ' + F.lim.files + ' files' + (F.self ? ', the payment proof included' : ''), 'fail');
+        if (into.some(function (y) { return y.name === x.name && y.size === x.size; })) return;
+        into.push(x);
       });
-      drawFiles(); bad('files', false); drawNeed();
+      drawFiles(); bad(into === PROOFS ? 'proofs' : 'files', false); drawNeed();
     }
     function drawFiles() {
-      var ul = q('.ri-files'); if (!ul) return;
-      ul.innerHTML = FILES.map(function (x, i) {
-        return '<li><span class="ri-ext">' + esc((x.name.split('.').pop() || '').toUpperCase()) + '</span><div><b>' + esc(x.name) + '</b><small>' + (i ? 'Attachment' : 'Invoice') + ' \u00b7 ' + size(x.size) + '</small></div>'
-          + '<button type="button" class="ri-icon" data-unfile="' + i + '" aria-label="Remove ' + esc(x.name) + '">' + icon('x') + '</button></li>'; }).join('');
+      fileList(q('.ri-files:not(.proofs)'), FILES, 'Invoice', 'data-unfile'); fileList(q('.ri-files.proofs'), PROOFS, 'Payment proof', 'data-unproof');
+    }
+    function fileList(ul, list, first, attr) {
+      if (ul) ul.innerHTML = list.map(function (x, i) {
+        return '<li><span class="ri-ext">' + esc((x.name.split('.').pop() || '').toUpperCase()) + '</span><div><b>' + esc(x.name) + '</b><small>' + (i && list === FILES ? 'Attachment' : first) + ' \u00b7 ' + size(x.size) + '</small></div>'
+          + '<button type="button" class="ri-icon" ' + attr + '="' + i + '" aria-label="Remove ' + esc(x.name) + '">' + icon('x') + '</button></li>'; }).join('');
     }
 
     /* ------------------------------------------------------------ submit */
@@ -779,8 +802,9 @@
         alertBox(poProblem() ? (pos().length > 1 ? 'Check the purchase orders' : 'More than the purchase order has left') : 'These services cannot share an invoice', '<p>' + esc(poProblem() || tdsProblem()) + '</p>');
         return;
       }
-      var fd = new FormData(); fd.append('id', F.id); fd.append('data', JSON.stringify(payload()));
-      FILES.forEach(function (x) { fd.append('files[]', x, x.name); });
+      var fd = new FormData(); fd.append('id', F.id); fd.append('data', JSON.stringify(Object.assign(payload(), F.self ? { selfPaid: true, proofs: PROOFS.length } : {})));
+      /* the proofs go last: AIMS is told how many of the files they are */
+      FILES.concat(F.self ? PROOFS : []).forEach(function (x) { fd.append('files[]', x, x.name); });
       busy = true; var b = q('.ri-sum .big'), bar = b.querySelector('.ri-prog'), label = b.querySelector('span'), form = q('.ri-form');
       form.classList.add('busy'); b.classList.add('busy'); b.disabled = true; label.textContent = 'Uploading';
       var x = new XMLHttpRequest(), sent = F;
@@ -830,6 +854,7 @@
         return;
       }
       if (t.hasAttribute('data-unfile')) { FILES.splice(+t.getAttribute('data-unfile'), 1); drawFiles(); return drawNeed(); }
+      if (t.hasAttribute('data-unproof')) { PROOFS.splice(+t.getAttribute('data-unproof'), 1); drawFiles(); return drawNeed(); }
       if (t.classList.contains('ri-pick-b')) return openPick(t.getAttribute('aria-expanded') === 'true' ? null : inPick);
       var act = t.getAttribute('data-act');
       if (act === 'picked') { openPick(null); inPick.querySelector('.ri-pick-b').focus(); }
@@ -848,6 +873,12 @@
       if (t.getAttribute('data-act') === 'search') {
         clearTimeout(searchTimer); searchTimer = setTimeout(function () { query = t.value.trim(); loadList(); }, 350); return; }
       if (!F || !t.getAttribute) return;
+      if (t.hasAttribute('data-self')) {
+        if (e.type !== 'change') return;
+        F.self = t.checked;
+        if (F.self && FILES.length + PROOFS.length > F.lim.files) { PROOFS.length = 0; }
+        drawSelf(); recalc(); return;
+      }
       if (t.hasAttribute('data-tick')) {
         if (e.type !== 'change') return;
         if (t.getAttribute('data-tick') === 'svc') return setService();
